@@ -1,0 +1,86 @@
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Environment, Settings, normalize_database_url
+from tests.conftest import make_production_settings, make_settings
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (
+            "postgresql+asyncpg://u:p@localhost:5432/db",
+            "postgresql+asyncpg://u:p@localhost:5432/db",
+        ),
+        ("postgres://u:p@host/db", "postgresql+asyncpg://u:p@host/db"),
+        # Neon-style URL: libpq options converted/removed for asyncpg
+        (
+            "postgresql://u:p@ep-x.neon.tech/db?sslmode=require&channel_binding=require",
+            "postgresql+asyncpg://u:p@ep-x.neon.tech/db?ssl=require",
+        ),
+        ("postgresql://u:p@host/db?sslmode=disable", "postgresql+asyncpg://u:p@host/db"),
+        (
+            "postgresql://u:p@host/db?application_name=copilot",
+            "postgresql+asyncpg://u:p@host/db?application_name=copilot",
+        ),
+    ],
+)
+def test_normalize_database_url(raw: str, expected: str) -> None:
+    assert normalize_database_url(raw) == expected
+
+
+def test_normalize_database_url_rejects_other_databases() -> None:
+    with pytest.raises(ValueError, match="PostgreSQL"):
+        normalize_database_url("mysql://u:p@host/db")
+
+
+def test_cors_origins_parsed_from_comma_separated_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000, https://copilot.vercel.app/ ,")
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert settings.cors_origins == ["http://localhost:3000", "https://copilot.vercel.app"]
+
+
+def test_production_rejects_wildcard_cors() -> None:
+    with pytest.raises(ValidationError, match="explicit origins"):
+        Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            env=Environment.PRODUCTION,
+            database_url="postgresql://u:p@prod-host/db",
+            cors_origins=["*"],
+        )
+
+
+def test_production_requires_explicit_database_url() -> None:
+    with pytest.raises(ValidationError, match="DATABASE_URL"):
+        Settings(_env_file=None, env=Environment.PRODUCTION)  # type: ignore[call-arg]
+
+
+def test_invalid_log_level_rejected() -> None:
+    with pytest.raises(ValidationError, match="LOG_LEVEL"):
+        Settings(_env_file=None, log_level="loud")  # type: ignore[call-arg]
+
+
+def test_production_requires_google_credentials() -> None:
+    with pytest.raises(ValidationError, match="GOOGLE_CLIENT_ID"):
+        make_production_settings(google_client_secret="")
+
+
+def test_production_requires_https_redirect_uri() -> None:
+    with pytest.raises(ValidationError, match="https"):
+        make_production_settings(google_redirect_uri="http://api.example.com/callback")
+
+
+def test_session_cookie_secure_and_dev_login_by_environment() -> None:
+    production = make_production_settings()
+    assert production.session_cookie_secure is True
+    assert production.dev_login_enabled is False
+
+    local = make_settings(env=Environment.LOCAL)
+    assert local.session_cookie_secure is False
+    assert local.dev_login_enabled is True
+    assert make_settings(session_cookie_samesite="none").session_cookie_secure is True
+
+
+def test_google_secret_is_not_shown_in_repr() -> None:
+    settings = make_production_settings()
+    assert "test-client-secret" not in repr(settings)

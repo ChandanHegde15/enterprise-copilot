@@ -1,0 +1,128 @@
+"""Workspaces and their members."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from fastapi import APIRouter, status
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.auth.deps import CurrentUser, DbSession
+from app.core.errors import ConflictError, NotFoundError
+from app.core.types import Email
+from app.models import User, Workspace, WorkspaceMember, WorkspaceRole
+from app.workspaces.access import MemberAccess
+
+router = APIRouter(prefix="/api/v1/workspaces", tags=["workspaces"])
+
+
+class WorkspaceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
+class WorkspaceOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    role: WorkspaceRole
+    created_at: datetime
+
+
+class MemberAdd(BaseModel):
+    email: Email
+
+
+class MemberOut(BaseModel):
+    user_id: uuid.UUID
+    email: str
+    name: str | None
+    role: WorkspaceRole
+    joined_at: datetime
+
+
+@router.post("", status_code=status.HTTP_201_CREATED, response_model=WorkspaceOut)
+async def create_workspace(body: WorkspaceCreate, user: CurrentUser, db: DbSession) -> WorkspaceOut:
+    workspace = Workspace(name=body.name, created_by=user.id)
+    db.add(workspace)
+    await db.flush()
+    db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.OWNER))
+    await db.commit()
+    await db.refresh(workspace)
+    return WorkspaceOut(
+        id=workspace.id,
+        name=workspace.name,
+        role=WorkspaceRole.OWNER,
+        created_at=workspace.created_at,
+    )
+
+
+@router.get("", response_model=list[WorkspaceOut])
+async def list_workspaces(user: CurrentUser, db: DbSession) -> list[WorkspaceOut]:
+    rows = await db.execute(
+        select(Workspace, WorkspaceMember.role)
+        .join(WorkspaceMember, WorkspaceMember.workspace_id == Workspace.id)
+        .where(WorkspaceMember.user_id == user.id, Workspace.deleted_at.is_(None))
+        .order_by(Workspace.created_at, Workspace.id)
+    )
+    return [
+        WorkspaceOut(id=ws.id, name=ws.name, role=WorkspaceRole(role), created_at=ws.created_at)
+        for ws, role in rows
+    ]
+
+
+@router.get("/{workspace_id}", response_model=WorkspaceOut)
+async def get_workspace(access: MemberAccess) -> WorkspaceOut:
+    ws = access.workspace
+    return WorkspaceOut(id=ws.id, name=ws.name, role=access.role, created_at=ws.created_at)
+
+
+@router.get("/{workspace_id}/members", response_model=list[MemberOut])
+async def list_members(access: MemberAccess, db: DbSession) -> list[MemberOut]:
+    rows = await db.execute(
+        select(User, WorkspaceMember)
+        .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+        .where(WorkspaceMember.workspace_id == access.workspace.id)
+        .order_by(WorkspaceMember.created_at, User.email)
+    )
+    return [_member_out(member_user, member) for member_user, member in rows]
+
+
+@router.post(
+    "/{workspace_id}/members", status_code=status.HTTP_201_CREATED, response_model=MemberOut
+)
+async def add_member(body: MemberAdd, access: MemberAccess, db: DbSession) -> MemberOut:
+    access.require_owner()
+    new_user = await db.scalar(select(User).where(User.email == body.email))
+    if new_user is None:
+        raise NotFoundError("No user with this email has signed in yet. Ask them to sign in once.")
+    member = WorkspaceMember(
+        workspace_id=access.workspace.id, user_id=new_user.id, role=WorkspaceRole.MEMBER
+    )
+    db.add(member)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise ConflictError("This user is already a member of the workspace.") from exc
+    await db.refresh(member)
+    return _member_out(new_user, member)
+
+
+def _member_out(user: User, member: WorkspaceMember) -> MemberOut:
+    return MemberOut(
+        user_id=user.id,
+        email=user.email,
+        name=user.name,
+        role=member.role,
+        joined_at=member.created_at,
+    )
