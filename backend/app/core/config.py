@@ -120,11 +120,21 @@ class Settings(BaseSettings):
     # Extra request fields; the default turns Qwen3's thinking off on Ollama. For vLLM use
     # {"chat_template_kwargs": {"enable_thinking": false}}.
     llm_extra_body: dict[str, Any] = Field(default_factory=lambda: {"reasoning_effort": "none"})
+    # hybrid won the retrieval evaluation (backend/eval/REPORT.md); the reranker lowered MRR there.
     answer_search_mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid"
     answer_top_k: int = Field(default=6, ge=1, le=20)
     # Below this cosine similarity (best passage vs question) the answer is "insufficient
     # evidence" and the model is not called. Calibrated for bge-small-en-v1.5.
     min_evidence_score: float = Field(default=0.6, ge=-1, le=1)
+
+    # GitHub connector (Module 6): public repositories. Without a token GitHub allows 60 API
+    # calls per hour; a sync needs 2 (file contents come from raw.githubusercontent.com).
+    github_api_url: str = "https://api.github.com"
+    github_raw_url: str = "https://raw.githubusercontent.com"
+    github_token: SecretStr = SecretStr("")
+    github_timeout_s: float = Field(default=20.0, gt=0, le=120)
+    github_max_files: int = Field(default=500, ge=1, le=5000)
+    github_max_file_kb: int = Field(default=512, ge=1, le=10_240)
 
     @field_validator("database_url")
     @classmethod

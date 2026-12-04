@@ -1,0 +1,1927 @@
+{
+  "repository": "encode/httpx",
+  "ref": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+  "questions": 30,
+  "runs": 3,
+  "overall": {
+    "dense": {
+      "recall@5": 0.917,
+      "recall@10": 0.967,
+      "mrr": 0.876,
+      "missed@10": 0,
+      "median_latency_ms": 39.8,
+      "mrr_range": [
+        0.876,
+        0.876
+      ]
+    },
+    "bm25": {
+      "recall@5": 0.867,
+      "recall@10": 0.883,
+      "mrr": 0.747,
+      "missed@10": 6,
+      "median_latency_ms": 24.6,
+      "mrr_range": [
+        0.747,
+        0.747
+      ]
+    },
+    "hybrid": {
+      "recall@5": 0.95,
+      "recall@10": 0.983,
+      "mrr": 0.901,
+      "missed@10": 0,
+      "median_latency_ms": 32.7,
+      "mrr_range": [
+        0.884,
+        0.918
+      ]
+    },
+    "hybrid_rerank": {
+      "recall@5": 0.867,
+      "recall@10": 0.95,
+      "mrr": 0.869,
+      "missed@10": 0,
+      "median_latency_ms": 2096.4,
+      "mrr_range": [
+        0.869,
+        0.869
+      ]
+    }
+  },
+  "by_kind": {
+    "exact": {
+      "dense": {
+        "recall@5": 0.964,
+        "recall@10": 1.0,
+        "mrr": 0.964,
+        "missed@10": 0,
+        "median_latency_ms": 42.2
+      },
+      "bm25": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.964,
+        "missed@10": 0,
+        "median_latency_ms": 25.6
+      },
+      "hybrid": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.988,
+        "missed@10": 0,
+        "median_latency_ms": 32.2
+      },
+      "hybrid_rerank": {
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "mrr": 0.964,
+        "missed@10": 0,
+        "median_latency_ms": 2088.6
+      }
+    },
+    "paraphrase": {
+      "dense": {
+        "recall@5": 0.875,
+        "recall@10": 0.938,
+        "mrr": 0.799,
+        "missed@10": 0,
+        "median_latency_ms": 38.0
+      },
+      "bm25": {
+        "recall@5": 0.75,
+        "recall@10": 0.781,
+        "mrr": 0.557,
+        "missed@10": 6,
+        "median_latency_ms": 23.6
+      },
+      "hybrid": {
+        "recall@5": 0.906,
+        "recall@10": 0.969,
+        "mrr": 0.825,
+        "missed@10": 0,
+        "median_latency_ms": 33.5
+      },
+      "hybrid_rerank": {
+        "recall@5": 0.75,
+        "recall@10": 0.906,
+        "mrr": 0.785,
+        "missed@10": 0,
+        "median_latency_ms": 2102.8
+      }
+    }
+  },
+  "best_without_reranker": "hybrid",
+  "rerank_gain_mrr": -0.032,
+  "chosen_mode": "hybrid",
+  "per_question": {
+    "dense": [
+      {
+        "id": "e01",
+        "question": "How do I turn on DEBUG logging with logging.basicConfig to see what httpx does on the network?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/logging.md",
+          "docs/logging.md",
+          "docs/logging.md"
+        ],
+        "latency_ms": 307.6
+      },
+      {
+        "id": "e02",
+        "question": "How do I use a SOCKS proxy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/third_party_packages.md",
+          "docs/advanced/proxies.md",
+          "docs/troubleshooting.md"
+        ],
+        "latency_ms": 35.4
+      },
+      {
+        "id": "e03",
+        "question": "After how many seconds is a TimeoutException raised by default?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/timeouts.md",
+          "docs/quickstart.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 30.6
+      },
+      {
+        "id": "e04",
+        "question": "What are the SSL_CERT_FILE and SSL_CERT_DIR environment variables for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/environment_variables.md",
+          "docs/environment_variables.md"
+        ],
+        "latency_ms": 31.9
+      },
+      {
+        "id": "e05",
+        "question": "How do I enable HTTP/2 with http2=True?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/http2.md",
+          "docs/http2.md",
+          "docs/http2.md"
+        ],
+        "latency_ms": 30.3
+      },
+      {
+        "id": "e06",
+        "question": "What does the NO_PROXY environment variable do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/environment_variables.md",
+          "docs/troubleshooting.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 28.1
+      },
+      {
+        "id": "e07",
+        "question": "What does raise_for_status() do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/quickstart.md",
+          "docs/advanced/event-hooks.md",
+          "docs/api.md"
+        ],
+        "latency_ms": 30.1
+      },
+      {
+        "id": "e08",
+        "question": "How do I set max_keepalive_connections and max_connections with httpx.Limits?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/resource-limits.md",
+          "docs/advanced/timeouts.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 33.1
+      },
+      {
+        "id": "e09",
+        "question": "How does .netrc authentication work?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md"
+        ],
+        "latency_ms": 29.0
+      },
+      {
+        "id": "e10",
+        "question": "What is the sni_hostname request extension for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md"
+        ],
+        "latency_ms": 31.1
+      },
+      {
+        "id": "e11",
+        "question": "How do I use WSGITransport to send requests to a Flask app?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 31.0
+      },
+      {
+        "id": "e12",
+        "question": "How does httpx.MockTransport work with a handler function?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 29.8
+      },
+      {
+        "id": "e13",
+        "question": "Where does ReadTimeout sit in the exception hierarchy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/exceptions.md",
+          "docs/advanced/timeouts.md",
+          "docs/exceptions.md"
+        ],
+        "latency_ms": 29.4
+      },
+      {
+        "id": "e14",
+        "question": "Why do I get 'The handshake operation timed out' on HTTPS requests through a proxy?",
+        "kind": "exact",
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/troubleshooting.md",
+          "docs/troubleshooting.md",
+          "docs/troubleshooting.md"
+        ],
+        "latency_ms": 32.7
+      },
+      {
+        "id": "p01",
+        "question": "How can I make my program give up sooner when a server is slow to reply?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/timeouts.md",
+          "docs/quickstart.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 30.6
+      },
+      {
+        "id": "p02",
+        "question": "While fetching a very large file, how can I show how much has arrived so far?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md"
+        ],
+        "latency_ms": 30.7
+      },
+      {
+        "id": "p03",
+        "question": "Our office network makes all traffic pass through an intermediate gateway. How do I set that up?",
+        "kind": "paraphrase",
+        "recall@5": 0.0,
+        "recall@10": 0.5,
+        "rr": 0.1111111111111111,
+        "first_relevant_rank": 9,
+        "top3": [
+          "docs/troubleshooting.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/resource-limits.md"
+        ],
+        "latency_ms": 32.2
+      },
+      {
+        "id": "p04",
+        "question": "How do I identify myself to a website with a user name and secret?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/advanced/proxies.md",
+          "docs/advanced/authentication.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 31.4
+      },
+      {
+        "id": "p05",
+        "question": "For tests, can I call my web application in-process without starting a real server?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "rr": 0.3333333333333333,
+        "first_relevant_rank": 3,
+        "top3": [
+          "docs/advanced/clients.md",
+          "docs/advanced/ssl.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 29.6
+      },
+      {
+        "id": "p06",
+        "question": "How do I stop checking whether the server's certificate is genuine?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/advanced/ssl.md",
+          "docs/contributing.md"
+        ],
+        "latency_ms": 28.4
+      },
+      {
+        "id": "p07",
+        "question": "The text of a reply shows garbled characters. How do I choose how the bytes are turned into text?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/text-encodings.md",
+          "docs/quickstart.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 56.7
+      },
+      {
+        "id": "p08",
+        "question": "What is the most simultaneous sockets the library will keep open, and can I change it?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/resource-limits.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/clients.md"
+        ],
+        "latency_ms": 40.5
+      },
+      {
+        "id": "p09",
+        "question": "How do I run my own function automatically every time something is sent or a reply comes back?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/event-hooks.md",
+          "docs/advanced/event-hooks.md",
+          "docs/advanced/event-hooks.md"
+        ],
+        "latency_ms": 29.8
+      },
+      {
+        "id": "p10",
+        "question": "We are migrating a codebase from the older requests package. What behaves differently?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.3333333333333333,
+        "first_relevant_rank": 3,
+        "top3": [
+          "docs/advanced/clients.md",
+          "docs/advanced/extensions.md",
+          "docs/compatibility.md"
+        ],
+        "latency_ms": 29.4
+      },
+      {
+        "id": "p11",
+        "question": "Can I use it with Trio rather than the standard event loop?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/async.md",
+          "docs/advanced/event-hooks.md",
+          "docs/async.md"
+        ],
+        "latency_ms": 28.4
+      },
+      {
+        "id": "p12",
+        "question": "How do I turn the body of a reply into a Python dictionary?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/quickstart.md",
+          "docs/quickstart.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 27.8
+      },
+      {
+        "id": "p13",
+        "question": "How do I attach a document from disk when submitting a form?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/quickstart.md",
+          "docs/contributing.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 29.0
+      },
+      {
+        "id": "p14",
+        "question": "When a page has moved, does the library go to the new location on its own?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/contributing.md",
+          "docs/quickstart.md",
+          "docs/compatibility.md"
+        ],
+        "latency_ms": 29.2
+      },
+      {
+        "id": "p15",
+        "question": "How can I report a problem or help improve the project?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/contributing.md",
+          "docs/contributing.md",
+          "docs/contributing.md"
+        ],
+        "latency_ms": 27.8
+      },
+      {
+        "id": "p16",
+        "question": "Is there an add-on that stores replies so repeated calls are served without the network?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/third_party_packages.md",
+          "docs/advanced/clients.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 50.5
+      }
+    ],
+    "bm25": [
+      {
+        "id": "e01",
+        "question": "How do I turn on DEBUG logging with logging.basicConfig to see what httpx does on the network?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/logging.md",
+          "docs/logging.md",
+          "docs/logging.md"
+        ],
+        "latency_ms": 276.9
+      },
+      {
+        "id": "e02",
+        "question": "How do I use a SOCKS proxy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/proxies.md",
+          "docs/third_party_packages.md",
+          "docs/index.md"
+        ],
+        "latency_ms": 21.3
+      },
+      {
+        "id": "e03",
+        "question": "After how many seconds is a TimeoutException raised by default?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/timeouts.md",
+          "docs/quickstart.md",
+          "docs/advanced/resource-limits.md"
+        ],
+        "latency_ms": 21.8
+      },
+      {
+        "id": "e04",
+        "question": "What are the SSL_CERT_FILE and SSL_CERT_DIR environment variables for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/environment_variables.md",
+          "docs/environment_variables.md"
+        ],
+        "latency_ms": 26.0
+      },
+      {
+        "id": "e05",
+        "question": "How do I enable HTTP/2 with http2=True?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/http2.md",
+          "docs/http2.md",
+          "docs/http2.md"
+        ],
+        "latency_ms": 21.6
+      },
+      {
+        "id": "e06",
+        "question": "What does the NO_PROXY environment variable do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/environment_variables.md",
+          "docs/environment_variables.md"
+        ],
+        "latency_ms": 23.2
+      },
+      {
+        "id": "e07",
+        "question": "What does raise_for_status() do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/quickstart.md",
+          "docs/quickstart.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 24.3
+      },
+      {
+        "id": "e08",
+        "question": "How do I set max_keepalive_connections and max_connections with httpx.Limits?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/resource-limits.md",
+          "docs/advanced/timeouts.md",
+          "docs/advanced/text-encodings.md"
+        ],
+        "latency_ms": 23.0
+      },
+      {
+        "id": "e09",
+        "question": "How does .netrc authentication work?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md",
+          "docs/index.md"
+        ],
+        "latency_ms": 109.8
+      },
+      {
+        "id": "e10",
+        "question": "What is the sni_hostname request extension for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md"
+        ],
+        "latency_ms": 21.4
+      },
+      {
+        "id": "e11",
+        "question": "How do I use WSGITransport to send requests to a Flask app?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 22.6
+      },
+      {
+        "id": "e12",
+        "question": "How does httpx.MockTransport work with a handler function?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/extensions.md"
+        ],
+        "latency_ms": 21.4
+      },
+      {
+        "id": "e13",
+        "question": "Where does ReadTimeout sit in the exception hierarchy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/exceptions.md",
+          "docs/compatibility.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 22.1
+      },
+      {
+        "id": "e14",
+        "question": "Why do I get 'The handshake operation timed out' on HTTPS requests through a proxy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/troubleshooting.md",
+          "docs/troubleshooting.md",
+          "docs/advanced/proxies.md"
+        ],
+        "latency_ms": 21.4
+      },
+      {
+        "id": "p01",
+        "question": "How can I make my program give up sooner when a server is slow to reply?",
+        "kind": "paraphrase",
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "rr": 0.0,
+        "first_relevant_rank": null,
+        "top3": [
+          "docs/index.md",
+          "docs/third_party_packages.md",
+          "docs/advanced/ssl.md"
+        ],
+        "latency_ms": 21.7
+      },
+      {
+        "id": "p02",
+        "question": "While fetching a very large file, how can I show how much has arrived so far?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md"
+        ],
+        "latency_ms": 20.7
+      },
+      {
+        "id": "p03",
+        "question": "Our office network makes all traffic pass through an intermediate gateway. How do I set that up?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/proxies.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/event-hooks.md"
+        ],
+        "latency_ms": 21.6
+      },
+      {
+        "id": "p04",
+        "question": "How do I identify myself to a website with a user name and secret?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md"
+        ],
+        "latency_ms": 21.5
+      },
+      {
+        "id": "p05",
+        "question": "For tests, can I call my web application in-process without starting a real server?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/ssl.md"
+        ],
+        "latency_ms": 21.5
+      },
+      {
+        "id": "p06",
+        "question": "How do I stop checking whether the server's certificate is genuine?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/contributing.md",
+          "docs/advanced/ssl.md"
+        ],
+        "latency_ms": 22.2
+      },
+      {
+        "id": "p07",
+        "question": "The text of a reply shows garbled characters. How do I choose how the bytes are turned into text?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/text-encodings.md",
+          "docs/advanced/text-encodings.md",
+          "docs/advanced/text-encodings.md"
+        ],
+        "latency_ms": 21.9
+      },
+      {
+        "id": "p08",
+        "question": "What is the most simultaneous sockets the library will keep open, and can I change it?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.25,
+        "first_relevant_rank": 4,
+        "top3": [
+          "docs/code_of_conduct.md",
+          "docs/advanced/extensions.md",
+          "docs/contributing.md"
+        ],
+        "latency_ms": 21.2
+      },
+      {
+        "id": "p09",
+        "question": "How do I run my own function automatically every time something is sent or a reply comes back?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/event-hooks.md",
+          "docs/contributing.md",
+          "docs/troubleshooting.md"
+        ],
+        "latency_ms": 21.3
+      },
+      {
+        "id": "p10",
+        "question": "We are migrating a codebase from the older requests package. What behaves differently?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.25,
+        "first_relevant_rank": 4,
+        "top3": [
+          "docs/advanced/extensions.md",
+          "docs/advanced/text-encodings.md",
+          "docs/logging.md"
+        ],
+        "latency_ms": 21.4
+      },
+      {
+        "id": "p11",
+        "question": "Can I use it with Trio rather than the standard event loop?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.3333333333333333,
+        "first_relevant_rank": 3,
+        "top3": [
+          "docs/advanced/event-hooks.md",
+          "docs/advanced/extensions.md",
+          "docs/async.md"
+        ],
+        "latency_ms": 22.0
+      },
+      {
+        "id": "p12",
+        "question": "How do I turn the body of a reply into a Python dictionary?",
+        "kind": "paraphrase",
+        "recall@5": 0.0,
+        "recall@10": 0.0,
+        "rr": 0.0,
+        "first_relevant_rank": null,
+        "top3": [
+          "docs/compatibility.md",
+          "docs/advanced/event-hooks.md",
+          "docs/advanced/authentication.md"
+        ],
+        "latency_ms": 21.2
+      },
+      {
+        "id": "p13",
+        "question": "How do I attach a document from disk when submitting a form?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.3333333333333333,
+        "first_relevant_rank": 3,
+        "top3": [
+          "docs/contributing.md",
+          "docs/advanced/authentication.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 21.0
+      },
+      {
+        "id": "p14",
+        "question": "When a page has moved, does the library go to the new location on its own?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 0.25,
+        "first_relevant_rank": 4,
+        "top3": [
+          "docs/contributing.md",
+          "docs/advanced/clients.md",
+          "docs/contributing.md"
+        ],
+        "latency_ms": 22.1
+      },
+      {
+        "id": "p15",
+        "question": "How can I report a problem or help improve the project?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/code_of_conduct.md",
+          "docs/contributing.md",
+          "docs/index.md"
+        ],
+        "latency_ms": 23.4
+      },
+      {
+        "id": "p16",
+        "question": "Is there an add-on that stores replies so repeated calls are served without the network?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/advanced/event-hooks.md",
+          "docs/compatibility.md",
+          "docs/third_party_packages.md"
+        ],
+        "latency_ms": 23.5
+      }
+    ],
+    "hybrid": [
+      {
+        "id": "e01",
+        "question": "How do I turn on DEBUG logging with logging.basicConfig to see what httpx does on the network?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/logging.md",
+          "docs/logging.md",
+          "docs/logging.md"
+        ],
+        "latency_ms": 35.2
+      },
+      {
+        "id": "e02",
+        "question": "How do I use a SOCKS proxy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/proxies.md",
+          "docs/third_party_packages.md",
+          "docs/advanced/proxies.md"
+        ],
+        "latency_ms": 29.0
+      },
+      {
+        "id": "e03",
+        "question": "After how many seconds is a TimeoutException raised by default?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/timeouts.md",
+          "docs/quickstart.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 29.5
+      },
+      {
+        "id": "e04",
+        "question": "What are the SSL_CERT_FILE and SSL_CERT_DIR environment variables for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/environment_variables.md",
+          "docs/environment_variables.md"
+        ],
+        "latency_ms": 32.7
+      },
+      {
+        "id": "e05",
+        "question": "How do I enable HTTP/2 with http2=True?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/http2.md",
+          "docs/http2.md",
+          "docs/http2.md"
+        ],
+        "latency_ms": 28.9
+      },
+      {
+        "id": "e06",
+        "question": "What does the NO_PROXY environment variable do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/environment_variables.md",
+          "docs/advanced/transports.md",
+          "docs/environment_variables.md"
+        ],
+        "latency_ms": 28.1
+      },
+      {
+        "id": "e07",
+        "question": "What does raise_for_status() do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/quickstart.md",
+          "docs/advanced/event-hooks.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 27.8
+      },
+      {
+        "id": "e08",
+        "question": "How do I set max_keepalive_connections and max_connections with httpx.Limits?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/resource-limits.md",
+          "docs/advanced/timeouts.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 31.0
+      },
+      {
+        "id": "e09",
+        "question": "How does .netrc authentication work?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md"
+        ],
+        "latency_ms": 28.2
+      },
+      {
+        "id": "e10",
+        "question": "What is the sni_hostname request extension for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md"
+        ],
+        "latency_ms": 29.0
+      },
+      {
+        "id": "e11",
+        "question": "How do I use WSGITransport to send requests to a Flask app?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 30.5
+      },
+      {
+        "id": "e12",
+        "question": "How does httpx.MockTransport work with a handler function?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 31.8
+      },
+      {
+        "id": "e13",
+        "question": "Where does ReadTimeout sit in the exception hierarchy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/exceptions.md",
+          "docs/advanced/timeouts.md",
+          "docs/compatibility.md"
+        ],
+        "latency_ms": 30.4
+      },
+      {
+        "id": "e14",
+        "question": "Why do I get 'The handshake operation timed out' on HTTPS requests through a proxy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/troubleshooting.md",
+          "docs/troubleshooting.md",
+          "docs/troubleshooting.md"
+        ],
+        "latency_ms": 30.6
+      },
+      {
+        "id": "p01",
+        "question": "How can I make my program give up sooner when a server is slow to reply?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/index.md",
+          "docs/advanced/timeouts.md",
+          "docs/third_party_packages.md"
+        ],
+        "latency_ms": 30.2
+      },
+      {
+        "id": "p02",
+        "question": "While fetching a very large file, how can I show how much has arrived so far?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md"
+        ],
+        "latency_ms": 32.5
+      },
+      {
+        "id": "p03",
+        "question": "Our office network makes all traffic pass through an intermediate gateway. How do I set that up?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/proxies.md",
+          "docs/troubleshooting.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 30.1
+      },
+      {
+        "id": "p04",
+        "question": "How do I identify myself to a website with a user name and secret?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md",
+          "docs/advanced/proxies.md"
+        ],
+        "latency_ms": 29.4
+      },
+      {
+        "id": "p05",
+        "question": "For tests, can I call my web application in-process without starting a real server?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/ssl.md"
+        ],
+        "latency_ms": 30.6
+      },
+      {
+        "id": "p06",
+        "question": "How do I stop checking whether the server's certificate is genuine?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/advanced/ssl.md",
+          "docs/advanced/ssl.md"
+        ],
+        "latency_ms": 30.8
+      },
+      {
+        "id": "p07",
+        "question": "The text of a reply shows garbled characters. How do I choose how the bytes are turned into text?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/text-encodings.md",
+          "docs/advanced/text-encodings.md",
+          "docs/advanced/text-encodings.md"
+        ],
+        "latency_ms": 32.2
+      },
+      {
+        "id": "p08",
+        "question": "What is the most simultaneous sockets the library will keep open, and can I change it?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/resource-limits.md",
+          "docs/code_of_conduct.md",
+          "docs/advanced/extensions.md"
+        ],
+        "latency_ms": 31.5
+      },
+      {
+        "id": "p09",
+        "question": "How do I run my own function automatically every time something is sent or a reply comes back?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/event-hooks.md",
+          "docs/advanced/event-hooks.md",
+          "docs/contributing.md"
+        ],
+        "latency_ms": 29.4
+      },
+      {
+        "id": "p10",
+        "question": "We are migrating a codebase from the older requests package. What behaves differently?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.2,
+        "first_relevant_rank": 5,
+        "top3": [
+          "docs/advanced/extensions.md",
+          "docs/advanced/clients.md",
+          "docs/advanced/text-encodings.md"
+        ],
+        "latency_ms": 31.5
+      },
+      {
+        "id": "p11",
+        "question": "Can I use it with Trio rather than the standard event loop?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/advanced/event-hooks.md",
+          "docs/async.md",
+          "docs/async.md"
+        ],
+        "latency_ms": 27.6
+      },
+      {
+        "id": "p12",
+        "question": "How do I turn the body of a reply into a Python dictionary?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/compatibility.md",
+          "docs/quickstart.md",
+          "docs/advanced/event-hooks.md"
+        ],
+        "latency_ms": 28.1
+      },
+      {
+        "id": "p13",
+        "question": "How do I attach a document from disk when submitting a form?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/quickstart.md",
+          "docs/contributing.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 28.8
+      },
+      {
+        "id": "p14",
+        "question": "When a page has moved, does the library go to the new location on its own?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "rr": 0.3333333333333333,
+        "first_relevant_rank": 3,
+        "top3": [
+          "docs/contributing.md",
+          "docs/contributing.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 29.6
+      },
+      {
+        "id": "p15",
+        "question": "How can I report a problem or help improve the project?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/contributing.md",
+          "docs/contributing.md",
+          "docs/code_of_conduct.md"
+        ],
+        "latency_ms": 30.4
+      },
+      {
+        "id": "p16",
+        "question": "Is there an add-on that stores replies so repeated calls are served without the network?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/third_party_packages.md",
+          "docs/advanced/event-hooks.md",
+          "docs/advanced/clients.md"
+        ],
+        "latency_ms": 30.4
+      }
+    ],
+    "hybrid_rerank": [
+      {
+        "id": "e01",
+        "question": "How do I turn on DEBUG logging with logging.basicConfig to see what httpx does on the network?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/logging.md",
+          "docs/logging.md",
+          "docs/logging.md"
+        ],
+        "latency_ms": 2870.3
+      },
+      {
+        "id": "e02",
+        "question": "How do I use a SOCKS proxy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/proxies.md",
+          "docs/third_party_packages.md",
+          "docs/index.md"
+        ],
+        "latency_ms": 1874.5
+      },
+      {
+        "id": "e03",
+        "question": "After how many seconds is a TimeoutException raised by default?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/timeouts.md",
+          "docs/quickstart.md",
+          "docs/advanced/timeouts.md"
+        ],
+        "latency_ms": 2179.3
+      },
+      {
+        "id": "e04",
+        "question": "What are the SSL_CERT_FILE and SSL_CERT_DIR environment variables for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/environment_variables.md",
+          "docs/environment_variables.md"
+        ],
+        "latency_ms": 2079.6
+      },
+      {
+        "id": "e05",
+        "question": "How do I enable HTTP/2 with http2=True?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/http2.md",
+          "docs/http2.md",
+          "docs/http2.md"
+        ],
+        "latency_ms": 1601.9
+      },
+      {
+        "id": "e06",
+        "question": "What does the NO_PROXY environment variable do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/environment_variables.md",
+          "docs/environment_variables.md"
+        ],
+        "latency_ms": 1484.1
+      },
+      {
+        "id": "e07",
+        "question": "What does raise_for_status() do?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/quickstart.md",
+          "docs/advanced/event-hooks.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 2667.7
+      },
+      {
+        "id": "e08",
+        "question": "How do I set max_keepalive_connections and max_connections with httpx.Limits?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/resource-limits.md",
+          "docs/advanced/timeouts.md",
+          "docs/advanced/clients.md"
+        ],
+        "latency_ms": 2169.1
+      },
+      {
+        "id": "e09",
+        "question": "How does .netrc authentication work?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md"
+        ],
+        "latency_ms": 1546.1
+      },
+      {
+        "id": "e10",
+        "question": "What is the sni_hostname request extension for?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md",
+          "docs/advanced/extensions.md"
+        ],
+        "latency_ms": 2069.2
+      },
+      {
+        "id": "e11",
+        "question": "How do I use WSGITransport to send requests to a Flask app?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 1626.3
+      },
+      {
+        "id": "e12",
+        "question": "How does httpx.MockTransport work with a handler function?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 1817.6
+      },
+      {
+        "id": "e13",
+        "question": "Where does ReadTimeout sit in the exception hierarchy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/exceptions.md",
+          "docs/compatibility.md",
+          "docs/exceptions.md"
+        ],
+        "latency_ms": 2137.7
+      },
+      {
+        "id": "e14",
+        "question": "Why do I get 'The handshake operation timed out' on HTTPS requests through a proxy?",
+        "kind": "exact",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/troubleshooting.md",
+          "docs/troubleshooting.md",
+          "docs/advanced/proxies.md"
+        ],
+        "latency_ms": 2196.9
+      },
+      {
+        "id": "p01",
+        "question": "How can I make my program give up sooner when a server is slow to reply?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/quickstart.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 2618.7
+      },
+      {
+        "id": "p02",
+        "question": "While fetching a very large file, how can I show how much has arrived so far?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md",
+          "docs/advanced/clients.md"
+        ],
+        "latency_ms": 2572.0
+      },
+      {
+        "id": "p03",
+        "question": "Our office network makes all traffic pass through an intermediate gateway. How do I set that up?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/proxies.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md"
+        ],
+        "latency_ms": 2189.3
+      },
+      {
+        "id": "p04",
+        "question": "How do I identify myself to a website with a user name and secret?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md"
+        ],
+        "latency_ms": 1686.9
+      },
+      {
+        "id": "p05",
+        "question": "For tests, can I call my web application in-process without starting a real server?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/transports.md",
+          "docs/advanced/transports.md",
+          "docs/advanced/ssl.md"
+        ],
+        "latency_ms": 2110.5
+      },
+      {
+        "id": "p06",
+        "question": "How do I stop checking whether the server's certificate is genuine?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/ssl.md",
+          "docs/advanced/extensions.md",
+          "docs/advanced/ssl.md"
+        ],
+        "latency_ms": 2746.9
+      },
+      {
+        "id": "p07",
+        "question": "The text of a reply shows garbled characters. How do I choose how the bytes are turned into text?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/text-encodings.md",
+          "docs/advanced/text-encodings.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 2877.0
+      },
+      {
+        "id": "p08",
+        "question": "What is the most simultaneous sockets the library will keep open, and can I change it?",
+        "kind": "paraphrase",
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "rr": 0.14285714285714285,
+        "first_relevant_rank": 7,
+        "top3": [
+          "docs/advanced/extensions.md",
+          "docs/third_party_packages.md",
+          "docs/async.md"
+        ],
+        "latency_ms": 1764.4
+      },
+      {
+        "id": "p09",
+        "question": "How do I run my own function automatically every time something is sent or a reply comes back?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/advanced/event-hooks.md",
+          "docs/async.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 2090.1
+      },
+      {
+        "id": "p10",
+        "question": "We are migrating a codebase from the older requests package. What behaves differently?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/compatibility.md",
+          "docs/advanced/extensions.md",
+          "docs/compatibility.md"
+        ],
+        "latency_ms": 2774.5
+      },
+      {
+        "id": "p11",
+        "question": "Can I use it with Trio rather than the standard event loop?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/async.md",
+          "docs/async.md",
+          "docs/advanced/extensions.md"
+        ],
+        "latency_ms": 1570.7
+      },
+      {
+        "id": "p12",
+        "question": "How do I turn the body of a reply into a Python dictionary?",
+        "kind": "paraphrase",
+        "recall@5": 0.0,
+        "recall@10": 1.0,
+        "rr": 0.16666666666666666,
+        "first_relevant_rank": 6,
+        "top3": [
+          "docs/advanced/authentication.md",
+          "docs/advanced/authentication.md",
+          "docs/advanced/event-hooks.md"
+        ],
+        "latency_ms": 2068.5
+      },
+      {
+        "id": "p13",
+        "question": "How do I attach a document from disk when submitting a form?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 0.5,
+        "first_relevant_rank": 2,
+        "top3": [
+          "docs/compatibility.md",
+          "docs/advanced/clients.md",
+          "docs/quickstart.md"
+        ],
+        "latency_ms": 1721.2
+      },
+      {
+        "id": "p14",
+        "question": "When a page has moved, does the library go to the new location on its own?",
+        "kind": "paraphrase",
+        "recall@5": 0.5,
+        "recall@10": 0.5,
+        "rr": 0.25,
+        "first_relevant_rank": 4,
+        "top3": [
+          "docs/contributing.md",
+          "docs/environment_variables.md",
+          "docs/third_party_packages.md"
+        ],
+        "latency_ms": 1720.4
+      },
+      {
+        "id": "p15",
+        "question": "How can I report a problem or help improve the project?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/contributing.md",
+          "docs/contributing.md",
+          "docs/contributing.md"
+        ],
+        "latency_ms": 2620.4
+      },
+      {
+        "id": "p16",
+        "question": "Is there an add-on that stores replies so repeated calls are served without the network?",
+        "kind": "paraphrase",
+        "recall@5": 1.0,
+        "recall@10": 1.0,
+        "rr": 1.0,
+        "first_relevant_rank": 1,
+        "top3": [
+          "docs/compatibility.md",
+          "docs/advanced/extensions.md",
+          "docs/advanced/event-hooks.md"
+        ],
+        "latency_ms": 1842.1
+      }
+    ]
+  }
+}

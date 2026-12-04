@@ -4,6 +4,7 @@ Module 1 defines identity and tenancy: users, workspaces, and memberships.
 Module 2 adds server-side login sessions.
 Module 3 adds uploaded documents and their text chunks.
 Module 5 adds conversations, messages (answers with their audit trail), citations and feedback.
+Module 6 adds sources (GitHub repositories) whose files become documents.
 Every later content table will carry ``workspace_id`` so access can be enforced
 on every query (FINAL_PLAN.md, requirement R3).
 """
@@ -13,6 +14,7 @@ from __future__ import annotations
 import enum
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -46,6 +48,12 @@ class DocumentStatus(enum.StrEnum):
     READY = "ready"  # text extracted and chunked
     INDEXED = "indexed"  # chunks embedded and searchable (Module 4)
     FAILED = "failed"
+
+
+class SourceStatus(enum.StrEnum):
+    SYNCING = "syncing"  # a sync is running (the first one starts when the source is added)
+    SYNCED = "synced"  # the documents match ``last_commit_sha``
+    FAILED = "failed"  # the last sync stopped; ``error`` says why
 
 
 class MessageRole(enum.StrEnum):
@@ -162,10 +170,29 @@ class Document(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     __tablename__ = "documents"
     __table_args__ = (
-        # Duplicate detection: the same content can be stored once per workspace.
-        UniqueConstraint("workspace_id", "sha256"),
+        # Duplicate detection for uploads: the same content can be uploaded once per workspace.
+        # Files from a repository are exempt (repositories often hold identical files).
+        Index(
+            "uq_documents_upload_sha256",
+            "workspace_id",
+            "sha256",
+            unique=True,
+            postgresql_where=text("source_id IS NULL"),
+        ),
         # Target of the chunks' composite foreign key (a chunk's workspace = its document's).
         UniqueConstraint("id", "workspace_id"),
+        # A synced document belongs to a source in the same workspace (database-enforced).
+        ForeignKeyConstraint(
+            ["source_id", "workspace_id"],
+            ["sources.id", "sources.workspace_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("source_id", "source_path"),
+        CheckConstraint(
+            "(source_id IS NULL) = (source_path IS NULL)"
+            " AND (source_id IS NULL) = (blob_sha IS NULL)",
+            name="source_fields_together",
+        ),
         CheckConstraint("size_bytes > 0", name="size_positive"),
         CheckConstraint("char_length(sha256) = 64", name="sha256_length"),
         CheckConstraint("chunk_count >= 0", name="chunk_count_non_negative"),
@@ -184,6 +211,39 @@ class Document(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     error: Mapped[str | None] = mapped_column(String(500))
     page_count: Mapped[int | None] = mapped_column(Integer)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # Set for files that come from a source (Module 6); None for uploads.
+    source_id: Mapped[uuid.UUID | None] = mapped_column()
+    source_path: Mapped[str | None] = mapped_column(String(1024))
+    blob_sha: Mapped[str | None] = mapped_column(String(40))  # git blob SHA of the content
+
+
+class Source(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """A public GitHub repository whose matching files are kept in sync as documents."""
+
+    __tablename__ = "sources"
+    __table_args__ = (
+        UniqueConstraint("id", "workspace_id"),  # target of the documents' composite key
+        # One source per repository per workspace (names are stored in lower case).
+        UniqueConstraint("workspace_id", "repo_owner", "repo_name"),
+        CheckConstraint("file_count >= 0", name="file_count_non_negative"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    repo_owner: Mapped[str] = mapped_column(String(100))
+    repo_name: Mapped[str] = mapped_column(String(100))
+    ref: Mapped[str] = mapped_column(String(255))  # branch, tag or commit SHA
+    include_globs: Mapped[list[str]] = mapped_column(JSONB)
+    status: Mapped[SourceStatus] = mapped_column(_str_enum(SourceStatus, "source_status"))
+    error: Mapped[str | None] = mapped_column(String(500))
+    last_commit_sha: Mapped[str | None] = mapped_column(String(40))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sync_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    file_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    # What the last sync did: paths added, changed, removed and skipped (with reasons).
+    last_sync: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class Chunk(UUIDPrimaryKeyMixin, Base):

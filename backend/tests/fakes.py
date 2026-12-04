@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from collections.abc import Callable, Sequence
 
+from app.connectors.github import GitHubError, RepoFile, RepoInfo, Snapshot, git_blob_sha
 from app.search.embeddings import SparseVector
 
 _WORD = re.compile(r"\w+")
@@ -115,6 +116,69 @@ class FakeLLM:
         if self.error is not None:
             raise self.error
         return self.reply(messages) if callable(self.reply) else self.reply
+
+    async def close(self) -> None:
+        return None
+
+
+# ------------------------------------------------------------------------------- GitHub
+
+
+class FakeGitHub:
+    """An in-memory public repository with named commits.
+
+    ``commits`` maps a commit SHA to its files (path → bytes); ``refs`` maps branch names to
+    commit SHAs. Every download is recorded in ``fetched`` so tests can check that only the
+    changed files were downloaded.
+    """
+
+    def __init__(self, owner: str = "acme", name: str = "handbook") -> None:
+        self.owner, self.name = owner, name
+        self.private = False
+        self.commits: dict[str, dict[str, bytes]] = {}
+        self.refs: dict[str, str] = {}
+        self.fetched: list[str] = []
+        self.error: Exception | None = None  # raised by snapshot() when set
+        self.corrupt: set[str] = set()  # paths whose download does not match the blob SHA
+        self._counter = 0
+
+    def commit(self, files: dict[str, bytes], branch: str = "main") -> str:
+        """Record a new commit on ``branch`` and return its SHA."""
+        self._counter += 1
+        sha = hashlib.sha1(f"commit-{self._counter}".encode(), usedforsecurity=False).hexdigest()
+        self.commits[sha] = dict(files)
+        self.refs[branch] = sha
+        return sha
+
+    def _check(self, owner: str, name: str) -> None:
+
+        if (owner, name) != (self.owner, self.name):
+            raise GitHubError("Repository not found.", reason="not_found")
+
+    async def repository(self, owner: str, name: str) -> RepoInfo:
+
+        self._check(owner, name)
+        return RepoInfo(owner=owner, name=name, default_branch="main", private=self.private)
+
+    async def snapshot(self, owner: str, name: str, ref: str) -> Snapshot:
+
+        self._check(owner, name)
+        if self.error is not None:
+            raise self.error
+        sha = self.refs.get(ref, ref)
+        if sha not in self.commits:
+            raise GitHubError(f"Branch, tag or commit '{ref}' not found.", reason="not_found")
+        files = [
+            RepoFile(path=path, blob_sha=git_blob_sha(data), size=len(data))
+            for path, data in sorted(self.commits[sha].items())
+        ]
+        return Snapshot(commit_sha=sha, files=files)
+
+    async def fetch(self, owner: str, name: str, commit_sha: str, path: str) -> bytes:
+        self._check(owner, name)
+        self.fetched.append(path)
+        data = self.commits[commit_sha][path]
+        return data + b"tampered" if path in self.corrupt else data
 
     async def close(self) -> None:
         return None

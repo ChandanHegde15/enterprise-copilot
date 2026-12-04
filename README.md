@@ -13,8 +13,9 @@ An AI assistant that answers questions from a company's own documents, with veri
 | M3 Document ingestion | Upload PDF, Markdown and text files (type, content and size checks), original files stored, text extracted with page numbers and headings, overlapping chunks, duplicate detection by content hash, delete removes rows and the stored file |
 | M4 Indexing + hybrid search | Background indexing into Qdrant (dense `bge-small-en-v1.5` embeddings + BM25 keywords, CPU-only via fastembed), status `ready` → `indexed`/`failed` with retry, `/search` in four modes (dense, BM25, hybrid with RRF fusion, hybrid + cross-encoder rerank), every result with its document, page and heading, two layers of workspace isolation, delete removes the vectors |
 | M5 Grounded answers | Questions answered by a self-hosted Qwen3 model (OpenAI-compatible API: Ollama locally) as short claims, each with a passage ID and a word-for-word quote; a citation checker in code removes any citation whose passage or quote is not real; "insufficient evidence" when the documents do not cover the question; an extractive fallback (best passages, quoted and cited) when the model is down; conversations, messages with an audit trail (model, prompt version, search mode, latency, evidence), thumbs up/down feedback |
+| M6 GitHub connector + evaluation | Public GitHub repositories as sources (Markdown, text and code files chosen by globs), manual sync by commit: only files whose git blob SHA changed are downloaded and re-indexed, removed files leave search, a source can be pinned to a branch, tag or commit; deleting a source purges its documents, vectors and files. A 30-question retrieval evaluation of the four search modes on the httpx docs ([report](backend/eval/REPORT.md)) |
 
-Next: GitHub connector and retrieval evaluation (M6).
+Next: the frontend (M7).
 
 ## Run locally (Windows / macOS / Linux)
 
@@ -62,7 +63,7 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `GET /api/v1/workspaces/{id}/members` | List members |
 | `POST /api/v1/workspaces/{id}/members` | Add a member by email (owner only; the person must have signed in once) |
 | `POST /api/v1/workspaces/{id}/documents` | Upload a file (multipart field `file`; `.pdf`, `.md`, `.txt`; 20 MB max). 409 if the same content is already in the workspace |
-| `GET /api/v1/workspaces/{id}/documents` | List documents, newest first |
+| `GET /api/v1/workspaces/{id}/documents` | List documents, newest first (`?source_id=` for one source's files) |
 | `GET /api/v1/workspaces/{id}/documents/{doc}` | One document with its status, page count and chunk count |
 | `GET /api/v1/workspaces/{id}/documents/{doc}/chunks` | The document's chunks with page numbers and headings |
 | `POST /api/v1/workspaces/{id}/documents/{doc}/reindex` | Index the document again (e.g. after `failed`); safe to repeat |
@@ -71,6 +72,11 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `GET /api/v1/workspaces/{id}/conversations/{conv}`, `DELETE ...` | A conversation with its messages, citations and your feedback; delete it |
 | `POST /api/v1/workspaces/{id}/conversations/{conv}/messages` | Ask: `{"question": "..."}`. Returns the question and the answer: `status` (`answered`, `insufficient_evidence`, `fallback`), `content` with `[n]` markers, `claims`, `citations` (file, page, heading, quote, chunk) and the audit fields |
 | `POST /api/v1/workspaces/{id}/messages/{msg}/feedback` | `{"rating": 1}` or `-1`, optional `comment`; sending again replaces your vote |
+| `POST /api/v1/workspaces/{id}/sources` | Add a public GitHub repository: `{"repository": "encode/httpx", "ref": "master", "include_globs": ["docs/**/*.md"]}` (`ref` defaults to the default branch, globs to `**/*.md`). The first sync starts in the background. 409 if the repository is already a source |
+| `GET /api/v1/workspaces/{id}/sources`, `GET .../sources/{src}` | Sources with status (`syncing`, `synced`, `failed`), last commit, file count and what the last sync added, changed, removed and skipped |
+| `PATCH /api/v1/workspaces/{id}/sources/{src}` | Change `ref` or `include_globs` (applies at the next sync; whoever added the source, or the owner) |
+| `POST /api/v1/workspaces/{id}/sources/{src}/sync` | Sync again (any member). 409 while a sync is running |
+| `DELETE /api/v1/workspaces/{id}/sources/{src}` | Delete the source and every document it brought in (whoever added it, or the owner) |
 | `POST /api/v1/workspaces/{id}/search` | `{"query": "...", "mode": "hybrid", "top_k": 10}`; modes `dense`, `bm25`, `hybrid`, `hybrid_rerank`. Returns passages with document, page, heading and score |
 
 After upload a document is `ready`; indexing then runs in the background until it is `indexed` (searchable) or `failed`.
@@ -81,6 +87,27 @@ After upload a document is `ready`; indexing then runs in the background until i
 - Hybrid fuses both rankings with Reciprocal Rank Fusion: in the local check, BM25 alone finds `E4021` but misses "vacation allowance" (the text says "paid leave"), dense finds the paraphrase, and hybrid finds both.
 - Every vector query takes the workspace ID as a required argument and filters by it (a tenant index); the hits are then joined to PostgreSQL with the workspace filter applied again. Leak tests cover each layer and fail when that layer's filter is removed.
 - Memory (measured on CPU): the API with the embedding models is ~400 MB with `EMBED_BATCH_SIZE=8`, `MODEL_THREADS=1`; the reranker adds ~330 MB, so `RERANK_ENABLED=false` on 512 MB servers.
+
+## GitHub sources
+
+- A sync costs two GitHub API calls: the commit the ref points to, and that commit's full file tree with each file's git blob SHA. File contents come from `raw.githubusercontent.com` pinned to the commit, and each download is checked against its blob SHA.
+- Comparing blob SHAs with the stored ones gives the exact change set: **added** files are indexed, **changed** files keep their document ID and get new chunks and vectors, **removed** files (or files that no longer match the globs) are deleted from storage, Qdrant and PostgreSQL, and **unchanged** files are not downloaded at all. Each file is committed on its own, so an interrupted sync resumes where it stopped.
+- Live check: syncing httpx docs from `1805ee0` to `e347fb5` changed exactly the 10 files GitHub's compare view lists; the other 13 kept their content and vectors; a resync of the same commit did nothing.
+- Synced files appear as documents named by their repository path (citations show `docs/advanced/timeouts.md`); they cannot be deleted one by one, only through the repository or by deleting the source.
+- Limits: public repositories only, `GITHUB_MAX_FILES` (500) matching files and `GITHUB_MAX_FILE_KB` (512) per file; binary, non-UTF-8 and empty files are skipped with a reason.
+
+## Retrieval evaluation
+
+`backend/eval/` holds 30 questions about the httpx docs (14 with exact identifiers, 16 paraphrased) and a script that syncs the pinned commit through the connector and scores each search mode. Mean of 3 runs:
+
+| Mode | Recall@5 | Recall@10 | MRR | Latency |
+|---|---|---|---|---|
+| dense | 0.917 | 0.967 | 0.876 | 40 ms |
+| bm25 | 0.867 | 0.883 | 0.747 | 25 ms |
+| **hybrid** | **0.950** | **0.983** | **0.901** | 33 ms |
+| hybrid_rerank | 0.867 | 0.950 | 0.869 | 2.1 s |
+
+Hybrid stays the answer default (`ANSWER_SEARCH_MODE`). The reranker lowered quality on this corpus and costs ~2 s per query on CPU. Details, failure cases and limitations are in [REPORT.md](backend/eval/REPORT.md). Run it again with `cd backend && .venv/Scripts/python -m eval.run_eval`.
 
 ## Grounded answers
 
@@ -110,13 +137,15 @@ ruff check . && ruff format --check .
 |---|---|
 | `backend/app/core` | Settings, logging, error format, request-ID middleware |
 | `backend/app/db` | SQLAlchemy base, sessions, Alembic migrations |
-| `backend/app/models.py` | ORM models (users, workspaces, memberships, login sessions, documents, chunks) |
+| `backend/app/models.py` | ORM models (users, workspaces, memberships, login sessions, documents, chunks, sources, conversations, messages, citations, feedback) |
 | `backend/app/api` | HTTP routes |
 | `backend/app/auth` | Google Sign-In, sessions, the current-user dependency |
 | `backend/app/workspaces` | Workspace access control, reused by every workspace-scoped endpoint |
 | `backend/app/ingestion` | File checks, text extraction (PDF pages, Markdown headings) and chunking |
 | `backend/app/storage` | Storage for original files (a local folder in development) |
 | `backend/app/search` | Models (embeddings, BM25, reranker), the Qdrant store, background indexing, search modes |
+| `backend/app/connectors` | GitHub client (commit, tree, raw downloads) and the source sync (diff by blob SHA) |
+| `backend/eval` | Retrieval evaluation: questions, script, report and results |
 | `backend/app/answers` | Model client (OpenAI-compatible), prompt v1 and answer schema, citation checker, extractive fallback, answer pipeline |
 | `backend/tests` | Unit tests; `tests/integration` needs PostgreSQL and Qdrant |
 | `infra/` | Local service configuration |

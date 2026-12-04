@@ -16,10 +16,9 @@ from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from app.auth.deps import AppSettings, DbSession
@@ -28,15 +27,13 @@ from app.core.errors import (
     ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
-    ServiceUnavailableError,
     UnprocessableError,
     UnsupportedMediaTypeError,
 )
-from app.ingestion.chunking import chunk_sections
-from app.ingestion.extract import clean_filename, detect_media_type, extract
+from app.ingestion.extract import clean_filename, detect_media_type
+from app.ingestion.lifecycle import chunk_rows, extract_chunks, purge_document
 from app.models import Chunk, Document, DocumentStatus
 from app.search import IndexerDep, VectorStoreDep
-from app.search.vector_store import VectorStore
 from app.storage import StorageDep, document_key
 from app.workspaces.access import MemberAccess, WorkspaceAccess
 
@@ -76,6 +73,8 @@ class DocumentOut(BaseModel):
     page_count: int | None
     chunk_count: int
     uploaded_by: uuid.UUID | None
+    source_id: uuid.UUID | None  # set for files from a repository source
+    source_path: str | None
     created_at: datetime
 
 
@@ -121,13 +120,7 @@ async def upload_document(
     if existing is not None:
         raise _duplicate(existing)
 
-    # pypdf is CPU-bound: keep it off the event loop.
-    extracted = await run_in_threadpool(
-        extract, media_type, data, max_pdf_pages=settings.max_pdf_pages
-    )
-    drafts = chunk_sections(
-        extracted.sections, size=settings.chunk_size_chars, overlap=settings.chunk_overlap_chars
-    )
+    extracted, drafts = await extract_chunks(media_type, data, settings)
 
     document_id = uuid.uuid4()
     key = document_key(workspace_id, document_id)
@@ -148,18 +141,7 @@ async def upload_document(
     try:
         db.add(document)
         await db.flush()
-        db.add_all(
-            Chunk(
-                workspace_id=workspace_id,
-                document_id=document_id,
-                ordinal=draft.ordinal,
-                text=draft.text,
-                page=draft.page,
-                heading=draft.heading,
-                char_count=len(draft.text),
-            )
-            for draft in drafts
-        )
+        db.add_all(chunk_rows(workspace_id, document_id, drafts))
         await db.commit()
     except IntegrityError as exc:
         # Lost a race with an identical upload: report it like any other duplicate.
@@ -195,13 +177,13 @@ async def list_documents(
     db: DbSession,
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    source_id: uuid.UUID | None = Query(default=None, description="Only files from this source"),
 ) -> list[Document]:
+    query = select(Document).where(Document.workspace_id == access.workspace.id)
+    if source_id is not None:
+        query = query.where(Document.source_id == source_id)
     rows = await db.scalars(
-        select(Document)
-        .where(Document.workspace_id == access.workspace.id)
-        .order_by(Document.created_at.desc(), Document.id)
-        .limit(limit)
-        .offset(offset)
+        query.order_by(Document.created_at.desc(), Document.id).limit(limit).offset(offset)
     )
     return list(rows)
 
@@ -257,28 +239,28 @@ async def delete_document(
     storage: StorageDep,
     store: VectorStoreDep,
 ) -> Response:
-    """Delete the stored file, the vectors, the chunks and the document (uploader or owner)."""
+    """Delete the stored file, the vectors, the chunks and the document (uploader or owner).
+
+    Files from a repository are managed by their source: remove them from the repository (or
+    delete the source) instead.
+    """
     document = await _get_document(db, access, document_id)
+    if document.source_id is not None:
+        raise ConflictError(
+            "This file comes from a repository source. Remove it there and sync, "
+            "or delete the source.",
+            extra={"source_id": str(document.source_id)},
+        )
     if document.uploaded_by != access.user.id and not access.is_owner:
         raise ForbiddenError("Only the uploader or the workspace owner can delete this document.")
-    workspace_id = access.workspace.id
-    # Order: file, vectors, rows. If a step fails the row is still there, so retrying the
-    # delete finishes the job; nothing is ever orphaned (requirement R11).
-    await storage.delete(document.storage_key)
-    await _delete_vectors(store, workspace_id, document.id)
-    await db.execute(
-        delete(Document).where(
-            Document.id == document.id, Document.workspace_id == access.workspace.id
-        )
-    )  # chunks follow through ON DELETE CASCADE
-    await db.commit()
-    # Again after the rows are gone: an indexing run that was still writing when the first
-    # delete ran has now either finished (removed here) or will see the row missing and clean
-    # up itself. Best effort; search ignores vectors without a chunk row anyway.
-    try:
-        await store.delete_document(workspace_id, document.id)
-    except Exception:
-        logger.warning("second vector delete failed", extra={"document_id": str(document.id)})
+    await purge_document(
+        db,
+        storage,
+        store,
+        workspace_id=access.workspace.id,
+        document_id=document.id,
+        storage_key=document.storage_key,
+    )
     logger.info(
         "document deleted",
         extra={"workspace_id": str(access.workspace.id), "document_id": str(document.id)},
@@ -313,21 +295,13 @@ async def _read_upload(request: Request, limit: int) -> tuple[bytes, str | None]
         await form.close()
 
 
-async def _delete_vectors(
-    store: VectorStore, workspace_id: uuid.UUID, document_id: uuid.UUID
-) -> None:
-    try:
-        await store.delete_document(workspace_id, document_id)
-    except Exception as exc:
-        logger.exception("vector delete failed", extra={"document_id": str(document_id)})
-        raise ServiceUnavailableError(
-            "The search index is unavailable, so the document was not deleted. Try again."
-        ) from exc
-
-
 async def _find_by_hash(db: AsyncSession, workspace_id: uuid.UUID, sha256: str) -> uuid.UUID | None:
     return await db.scalar(
-        select(Document.id).where(Document.workspace_id == workspace_id, Document.sha256 == sha256)
+        select(Document.id).where(
+            Document.workspace_id == workspace_id,
+            Document.sha256 == sha256,
+            Document.source_id.is_(None),  # files from a repository are not duplicates
+        )
     )
 
 

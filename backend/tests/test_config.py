@@ -50,7 +50,9 @@ def test_production_rejects_wildcard_cors() -> None:
         )
 
 
-def test_production_requires_explicit_database_url() -> None:
+def test_production_requires_explicit_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    # CI sets DATABASE_URL for the test database; this test needs the built-in default.
+    monkeypatch.delenv("DATABASE_URL", raising=False)
     with pytest.raises(ValidationError, match="DATABASE_URL"):
         Settings(_env_file=None, env=Environment.PRODUCTION)  # type: ignore[call-arg]
 

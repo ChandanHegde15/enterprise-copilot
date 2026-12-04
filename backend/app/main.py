@@ -10,8 +10,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.answers.llm import LLMProvider, OpenAICompatibleLLM
-from app.api import auth, conversations, documents, health, search, workspaces
+from app.api import auth, conversations, documents, health, search, sources, workspaces
 from app.auth.google import GoogleOAuth
+from app.connectors.github import GitHubAPI, GitHubClient
+from app.connectors.sync import SourceSyncer
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
@@ -30,10 +32,13 @@ def create_app(
     *,
     embedder: Embedder | None = None,
     llm: LLMProvider | None = None,
+    github: GitHubClient | None = None,
 ) -> FastAPI:
-    """Build the API. ``embedder`` and ``llm`` replace the real models (tests use fakes)."""
+    """Build the API. ``embedder``, ``llm`` and ``github`` replace the real services (tests
+    use fakes)."""
     settings = settings or get_settings()
     embedder = embedder or FastEmbedder(settings)
+    github = github or GitHubAPI(settings)
     if llm is None and settings.llm_enabled:
         llm = OpenAICompatibleLLM.from_settings(settings)
     configure_logging(settings.log_level, json_output=settings.is_production)
@@ -47,11 +52,20 @@ def create_app(
         vector_store = VectorStore.from_settings(settings, embedder.dense_size)
         app.state.vector_store = vector_store
         app.state.indexer = Indexer(app.state.session_factory, embedder, vector_store, settings)
+        app.state.syncer = SourceSyncer(
+            app.state.session_factory,
+            github,
+            app.state.storage,
+            vector_store,
+            app.state.indexer,
+            settings,
+        )
         logger.info("startup", extra={"env": settings.env.value, "version": settings.app_version})
         try:
             yield
         finally:
             await vector_store.close()
+            await github.close()
             if llm is not None:
                 await llm.close()
             await engine.dispose()
@@ -71,6 +85,7 @@ def create_app(
     app.state.storage = LocalStorage(settings.storage_dir)
     app.state.embedder = embedder
     app.state.llm = llm if settings.llm_enabled else None  # None: extractive answers only
+    app.state.github = github
 
     app.add_middleware(
         CORSMiddleware,
@@ -87,6 +102,7 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(workspaces.router)
     app.include_router(documents.router)
+    app.include_router(sources.router)
     app.include_router(search.router)
     app.include_router(conversations.router)
     return app
