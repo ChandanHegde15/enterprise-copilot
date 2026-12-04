@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -15,6 +15,7 @@ LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:5432/copilo
 # Must match the redirect URI registered for the Google OAuth client exactly.
 LOCAL_GOOGLE_REDIRECT_URI = "http://127.0.0.1:8000/api/v1/auth/google/callback"
 LOCAL_QDRANT_URL = "http://127.0.0.1:6333"
+LOCAL_LLM_BASE_URL = "http://127.0.0.1:11434/v1"  # Ollama's OpenAI-compatible API
 # <repository>/.cache/models: new downloads stay out of the user profile (and off drive C:).
 DEFAULT_MODEL_CACHE_DIR = Path(__file__).resolve().parents[3] / ".cache" / "models"
 
@@ -107,6 +108,24 @@ class Settings(BaseSettings):
     embed_batch_size: int = Field(default=32, ge=1, le=512)
     model_threads: int | None = Field(default=None, ge=1, le=64)  # None: onnxruntime decides
 
+    # Answer generation (Module 5). Any OpenAI-compatible endpoint: Ollama locally, vLLM on
+    # Modal in production. LLM_ENABLED=false answers with the extractive fallback only.
+    llm_enabled: bool = True
+    llm_base_url: str = LOCAL_LLM_BASE_URL
+    llm_api_key: SecretStr = SecretStr("")
+    llm_model: str = "qwen3:4b"
+    llm_timeout_s: float = Field(default=120.0, gt=0, le=600)
+    llm_max_tokens: int = Field(default=1024, ge=64, le=8192)
+    llm_temperature: float = Field(default=0.1, ge=0, le=2)
+    # Extra request fields; the default turns Qwen3's thinking off on Ollama. For vLLM use
+    # {"chat_template_kwargs": {"enable_thinking": false}}.
+    llm_extra_body: dict[str, Any] = Field(default_factory=lambda: {"reasoning_effort": "none"})
+    answer_search_mode: Literal["dense", "bm25", "hybrid", "hybrid_rerank"] = "hybrid"
+    answer_top_k: int = Field(default=6, ge=1, le=20)
+    # Below this cosine similarity (best passage vs question) the answer is "insufficient
+    # evidence" and the model is not called. Calibrated for bge-small-en-v1.5.
+    min_evidence_score: float = Field(default=0.6, ge=-1, le=1)
+
     @field_validator("database_url")
     @classmethod
     def _normalize_db_url(cls, value: str) -> str:
@@ -147,6 +166,8 @@ class Settings(BaseSettings):
                 raise ValueError("GOOGLE_REDIRECT_URI must use https in production")
             if self.qdrant_url == LOCAL_QDRANT_URL:
                 raise ValueError("QDRANT_URL must be set explicitly in production")
+            if self.llm_enabled and self.llm_base_url == LOCAL_LLM_BASE_URL:
+                raise ValueError("LLM_BASE_URL must be set explicitly in production")
         return self
 
     @property

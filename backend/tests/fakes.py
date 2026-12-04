@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from app.search.embeddings import SparseVector
 
@@ -61,3 +62,59 @@ class FakeEmbedder:
     def rerank(self, query: str, texts: Sequence[str]) -> list[float]:
         wanted = set(_words(query))
         return [float(len(wanted & set(_words(t)))) for t in texts]
+
+
+# ------------------------------------------------------------------------ language model
+
+_EVIDENCE = re.compile(r'<evidence id="(E\d+)"[^>]*>\n(.*?)\n</evidence>', re.DOTALL)
+
+
+def evidence_in(messages: list[dict[str, str]]) -> dict[str, str]:
+    """The passages shown to the model, by label (``{"E1": text, ...}``)."""
+    return dict(_EVIDENCE.findall(messages[-1]["content"]))
+
+
+def cite_first_passage(messages: list[dict[str, str]]) -> str:
+    """A well-behaved reply: one claim quoting the first sentence of passage E1."""
+    text = evidence_in(messages)["E1"]
+    quote = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0][:200]
+    return json.dumps(
+        {
+            "insufficient_evidence": False,
+            "claims": [
+                {
+                    "text": f"According to the documents: {quote}",
+                    "citations": [{"id": "E1", "quote": quote}],
+                }
+            ],
+        }
+    )
+
+
+class FakeLLM:
+    """Records every chat and replies with ``reply`` (a string, or a function of the chat)."""
+
+    def __init__(
+        self,
+        reply: str | Callable[[list[dict[str, str]]], str] = cite_first_passage,
+        *,
+        error: Exception | None = None,
+        model: str = "fake-model",
+    ) -> None:
+        self.reply = reply
+        self.error = error
+        self.calls: list[list[dict[str, str]]] = []
+        self._model = model
+
+    @property
+    def model(self) -> str:
+        return self._model
+
+    async def complete_json(self, messages: list[dict[str, str]]) -> str:
+        self.calls.append(messages)
+        if self.error is not None:
+            raise self.error
+        return self.reply(messages) if callable(self.reply) else self.reply
+
+    async def close(self) -> None:
+        return None

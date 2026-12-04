@@ -88,6 +88,19 @@ async def search(
     return SearchResult(mode=mode, hits=hits[:top_k])
 
 
+async def best_dense_score(
+    embedder: Embedder, store: VectorStore, *, workspace_id: uuid.UUID, query: str
+) -> float | None:
+    """Cosine similarity between the query and the workspace's closest passage.
+
+    Hybrid (RRF) scores only reflect rank, so evidence strength is measured here instead;
+    ``None`` means the workspace has nothing indexed.
+    """
+    dense = await asyncio.to_thread(embedder.embed_query, query)
+    hits = await store.search(workspace_id, VectorMode.DENSE, dense=dense, sparse=None, limit=1)
+    return hits[0].score if hits else None
+
+
 async def _load_hits(
     db: AsyncSession, workspace_id: uuid.UUID, ranked: list[tuple[uuid.UUID, float]]
 ) -> list[SearchHit]:

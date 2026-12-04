@@ -39,6 +39,7 @@ TEST_QDRANT_COLLECTION = "chunks_test"
 # Nothing listens on port 1: connections are refused immediately.
 UNREACHABLE_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:1/none"
 UNREACHABLE_QDRANT_URL = "http://127.0.0.1:1"
+UNREACHABLE_LLM_URL = "http://127.0.0.1:1/v1"
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -51,6 +52,8 @@ def make_settings(**overrides: object) -> Settings:
         "qdrant_url": UNREACHABLE_QDRANT_URL,
         "qdrant_collection": TEST_QDRANT_COLLECTION,
         "qdrant_timeout_s": 5,
+        "llm_base_url": UNREACHABLE_LLM_URL,
+        "llm_timeout_s": 5.0,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
@@ -66,6 +69,7 @@ def make_production_settings(**overrides: object) -> Settings:
         "google_client_secret": "test-client-secret",
         "google_redirect_uri": "https://api.example.com/api/v1/auth/google/callback",
         "qdrant_url": "https://qdrant.example.com:6333",
+        "llm_base_url": "https://llm.example.com/v1",
     }
     values.update(overrides)
     return make_settings(**values)
