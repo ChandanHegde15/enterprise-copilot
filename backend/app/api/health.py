@@ -51,13 +51,25 @@ async def _check_database(request: Request) -> CheckStatus:
         return "error"
 
 
+async def _check_vector_store(request: Request) -> CheckStatus:
+    settings: Settings = request.app.state.settings
+    try:
+        async with asyncio.timeout(settings.ready_check_timeout_s):
+            await request.app.state.vector_store.ping()
+        return "ok"
+    except Exception as exc:
+        logger.warning("readiness check failed", extra={"check": "qdrant", "error": repr(exc)})
+        return "error"
+
+
 @router.get(
     "/ready",
     response_model=ReadyResponse,
     responses={503: {"model": ReadyResponse, "description": "A dependency is unavailable"}},
 )
 async def ready(request: Request) -> JSONResponse:
-    checks: dict[str, CheckStatus] = {"database": await _check_database(request)}
+    database, qdrant = await asyncio.gather(_check_database(request), _check_vector_store(request))
+    checks: dict[str, CheckStatus] = {"database": database, "qdrant": qdrant}
     ok = all(status == "ok" for status in checks.values())
     body = ReadyResponse(status="ready" if ok else "not_ready", checks=checks)
     return JSONResponse(body.model_dump(), status_code=200 if ok else 503)

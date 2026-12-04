@@ -61,11 +61,12 @@ def test_migrations_downgrade_and_upgrade_again(
     command.upgrade(alembic_config, "head")
 
 
-def test_ready_reports_database_ok(migrated_database: str) -> None:
-    with TestClient(create_app(make_settings(database_url=migrated_database))) as client:
+def test_ready_reports_database_and_qdrant_ok(migrated_database: str, qdrant_url: str) -> None:
+    settings = make_settings(database_url=migrated_database, qdrant_url=qdrant_url)
+    with TestClient(create_app(settings)) as client:
         response = client.get("/ready")
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "checks": {"database": "ok"}}
+    assert response.json() == {"status": "ready", "checks": {"database": "ok", "qdrant": "ok"}}
 
 
 async def test_user_workspace_membership_roundtrip(db_session: AsyncSession) -> None:

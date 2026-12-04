@@ -1,7 +1,7 @@
 """Shared fixtures.
 
-Unit tests need nothing running. Tests marked ``integration`` need PostgreSQL
-(``docker compose up -d``); they are skipped locally when it is unreachable, and
+Unit tests need nothing running. Tests marked ``integration`` need PostgreSQL and Qdrant
+(``docker compose up -d``); they are skipped locally when those are unreachable, and
 fail instead of skipping when ``REQUIRE_INTEGRATION=1`` (set in CI).
 """
 
@@ -16,6 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -25,6 +26,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.core.config import Environment, Settings, normalize_database_url
 from app.main import create_app
+from tests.fakes import FakeEmbedder
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 TEST_DATABASE_URL = normalize_database_url(
@@ -32,8 +34,11 @@ TEST_DATABASE_URL = normalize_database_url(
         "TEST_DATABASE_URL", "postgresql+asyncpg://copilot:copilot@127.0.0.1:5432/copilot_test"
     )
 )
+TEST_QDRANT_URL = os.environ.get("TEST_QDRANT_URL", "http://127.0.0.1:6333")
+TEST_QDRANT_COLLECTION = "chunks_test"
 # Nothing listens on port 1: connections are refused immediately.
 UNREACHABLE_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:1/none"
+UNREACHABLE_QDRANT_URL = "http://127.0.0.1:1"
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -43,6 +48,9 @@ def make_settings(**overrides: object) -> Settings:
         "database_url": UNREACHABLE_DATABASE_URL,
         "db_connect_timeout_s": 1.0,
         "ready_check_timeout_s": 2.0,
+        "qdrant_url": UNREACHABLE_QDRANT_URL,
+        "qdrant_collection": TEST_QDRANT_COLLECTION,
+        "qdrant_timeout_s": 5,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
@@ -57,6 +65,7 @@ def make_production_settings(**overrides: object) -> Settings:
         "google_client_id": "test-client-id.apps.googleusercontent.com",
         "google_client_secret": "test-client-secret",
         "google_redirect_uri": "https://api.example.com/api/v1/auth/google/callback",
+        "qdrant_url": "https://qdrant.example.com:6333",
     }
     values.update(overrides)
     return make_settings(**values)
@@ -65,7 +74,8 @@ def make_production_settings(**overrides: object) -> Settings:
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     """API client with no database behind it (for endpoints that do not need one)."""
-    with TestClient(create_app(make_settings()), raise_server_exceptions=False) as test_client:
+    app = create_app(make_settings(), embedder=FakeEmbedder())
+    with TestClient(app, raise_server_exceptions=False) as test_client:
         yield test_client
 
 
@@ -106,9 +116,7 @@ def migrated_database(alembic_config: Config) -> str:
             "PostgreSQL test database not reachable. Run `docker compose up -d` "
             f"(or set TEST_DATABASE_URL). Cause: {reason}"
         )
-        if os.environ.get("REQUIRE_INTEGRATION") == "1":
-            pytest.fail(message)
-        pytest.skip(message)
+        _integration_unavailable(message)
     command.downgrade(alembic_config, "base")
     command.upgrade(alembic_config, "head")
     return TEST_DATABASE_URL
@@ -136,3 +144,37 @@ async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         finally:
             await session.close()
             await transaction.rollback()
+
+
+# -------------------------------------------------------------------- integration (Qdrant)
+
+
+def _integration_unavailable(message: str) -> None:
+    if os.environ.get("REQUIRE_INTEGRATION") == "1":
+        pytest.fail(message)
+    pytest.skip(message)
+
+
+async def _reset_qdrant_collection(url: str) -> str | None:
+    """Drop the test collection; None if Qdrant answers, otherwise a short reason."""
+    client = AsyncQdrantClient(url=url, timeout=5)
+    try:
+        if await client.collection_exists(TEST_QDRANT_COLLECTION):
+            await client.delete_collection(TEST_QDRANT_COLLECTION)
+        return None
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    finally:
+        await client.close()
+
+
+@pytest.fixture(scope="session")
+def qdrant_url() -> str:
+    """A reachable Qdrant whose test collection starts empty in every test run."""
+    reason = asyncio.run(_reset_qdrant_collection(TEST_QDRANT_URL))
+    if reason is not None:
+        _integration_unavailable(
+            "Qdrant not reachable. Run `docker compose up -d` (or set TEST_QDRANT_URL). "
+            f"Cause: {reason}"
+        )
+    return TEST_QDRANT_URL

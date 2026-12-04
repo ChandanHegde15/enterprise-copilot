@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -13,6 +14,9 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:5432/copilot"
 # Must match the redirect URI registered for the Google OAuth client exactly.
 LOCAL_GOOGLE_REDIRECT_URI = "http://127.0.0.1:8000/api/v1/auth/google/callback"
+LOCAL_QDRANT_URL = "http://127.0.0.1:6333"
+# <repository>/.cache/models: new downloads stay out of the user profile (and off drive C:).
+DEFAULT_MODEL_CACHE_DIR = Path(__file__).resolve().parents[3] / ".cache" / "models"
 
 
 class Environment(StrEnum):
@@ -86,6 +90,23 @@ class Settings(BaseSettings):
     chunk_size_chars: int = Field(default=1000, ge=200, le=8000)
     chunk_overlap_chars: int = Field(default=150, ge=0, le=2000)
 
+    # Vector search (Module 4). Local: docker compose Qdrant. Production: Qdrant Cloud.
+    qdrant_url: str = LOCAL_QDRANT_URL
+    qdrant_api_key: SecretStr = SecretStr("")
+    qdrant_collection: str = Field(default="chunks", pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    qdrant_timeout_s: int = Field(default=10, ge=1, le=120)
+
+    # Embedding and reranking models (fastembed, ONNX on CPU). Downloaded once into
+    # MODEL_CACHE_DIR; production bakes them into the Docker image.
+    model_cache_dir: str = str(DEFAULT_MODEL_CACHE_DIR)
+    dense_model: str = "BAAI/bge-small-en-v1.5"
+    sparse_model: str = "Qdrant/bm25"
+    rerank_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    rerank_enabled: bool = True  # turn off on small servers; hybrid_rerank then runs as hybrid
+    rerank_candidates: int = Field(default=30, ge=5, le=200)
+    embed_batch_size: int = Field(default=32, ge=1, le=512)
+    model_threads: int | None = Field(default=None, ge=1, le=64)  # None: onnxruntime decides
+
     @field_validator("database_url")
     @classmethod
     def _normalize_db_url(cls, value: str) -> str:
@@ -124,6 +145,8 @@ class Settings(BaseSettings):
                 raise ValueError("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are required")
             if not self.google_redirect_uri.startswith("https://"):
                 raise ValueError("GOOGLE_REDIRECT_URI must use https in production")
+            if self.qdrant_url == LOCAL_QDRANT_URL:
+                raise ValueError("QDRANT_URL must be set explicitly in production")
         return self
 
     @property

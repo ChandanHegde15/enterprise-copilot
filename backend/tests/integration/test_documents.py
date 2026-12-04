@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.main import create_app
 from app.models import Chunk, Document, DocumentStatus, User, Workspace
 from tests.conftest import make_settings
+from tests.fakes import FakeEmbedder
 from tests.integration.test_auth_and_workspaces import create_workspace, login, unique_email
 from tests.pdf_factory import make_pdf
 
@@ -34,15 +35,17 @@ def storage_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def api(migrated_database: str, storage_dir: Path) -> Iterator[TestClient]:
+def api(migrated_database: str, qdrant_url: str, storage_dir: Path) -> Iterator[TestClient]:
     settings = make_settings(
         database_url=migrated_database,
+        qdrant_url=qdrant_url,
         storage_dir=str(storage_dir),
         max_upload_mb=1,
         chunk_size_chars=500,
         chunk_overlap_chars=100,
     )
-    with TestClient(create_app(settings), raise_server_exceptions=False) as client:
+    app = create_app(settings, embedder=FakeEmbedder())
+    with TestClient(app, raise_server_exceptions=False) as client:
         yield client
 
 
@@ -149,7 +152,10 @@ def test_list_and_get_documents(api: TestClient) -> None:
     second = upload(api, user, ws, "b.txt", b"second file").json()
     listed = api.get(docs_url(ws), headers=user).json()
     assert [d["id"] for d in listed] == [second["id"], first["id"]]  # newest first
-    assert api.get(docs_url(ws, f"/{first['id']}"), headers=user).json() == first
+    # Same document; meanwhile background indexing moved it from "ready" to "indexed".
+    fetched = api.get(docs_url(ws, f"/{first['id']}"), headers=user).json()
+    assert first["status"] == DocumentStatus.READY
+    assert fetched == {**first, "status": DocumentStatus.INDEXED}
     assert api.get(docs_url(ws, f"/{uuid.uuid4()}"), headers=user).status_code == 404
 
 

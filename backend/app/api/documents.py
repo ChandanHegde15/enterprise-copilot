@@ -1,4 +1,7 @@
-"""Documents: upload, list, inspect chunks, delete (requirements R5, R6, R11).
+"""Documents: upload, list, inspect chunks, reindex, delete (requirements R5, R6, R11).
+
+After upload the document is ``ready`` (chunked) and indexing runs in the background until it
+is ``indexed`` (searchable) or ``failed``.
 
 Every route resolves the workspace through ``MemberAccess`` and every query filters by
 ``workspace_id``, so a document in another workspace behaves exactly like a missing one (404).
@@ -11,7 +14,7 @@ import logging
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
@@ -25,12 +28,15 @@ from app.core.errors import (
     ForbiddenError,
     NotFoundError,
     PayloadTooLargeError,
+    ServiceUnavailableError,
     UnprocessableError,
     UnsupportedMediaTypeError,
 )
 from app.ingestion.chunking import chunk_sections
 from app.ingestion.extract import clean_filename, detect_media_type, extract
 from app.models import Chunk, Document, DocumentStatus
+from app.search import IndexerDep, VectorStoreDep
+from app.search.vector_store import VectorStore
 from app.storage import StorageDep, document_key
 from app.workspaces.access import MemberAccess, WorkspaceAccess
 
@@ -97,8 +103,14 @@ async def upload_document(
     db: DbSession,
     storage: StorageDep,
     settings: AppSettings,
+    indexer: IndexerDep,
+    background: BackgroundTasks,
 ) -> Document:
-    """Upload a PDF, Markdown or text file (multipart field ``file``)."""
+    """Upload a PDF, Markdown or text file (multipart field ``file``).
+
+    The response says ``ready``; indexing then runs in the background (poll the document until
+    ``indexed`` or ``failed``).
+    """
     data, raw_filename = await _read_upload(request, settings.max_upload_bytes)
     filename = clean_filename(raw_filename)
     media_type = detect_media_type(filename, data)
@@ -173,6 +185,7 @@ async def upload_document(
         },
     )
     await db.refresh(document)
+    background.add_task(indexer.index_document, workspace_id, document_id)
     return document
 
 
@@ -217,23 +230,55 @@ async def list_chunks(
     return list(rows)
 
 
+@router.post(
+    "/{document_id}/reindex", status_code=status.HTTP_202_ACCEPTED, response_model=DocumentOut
+)
+async def reindex_document(
+    document_id: uuid.UUID,
+    access: MemberAccess,
+    db: DbSession,
+    indexer: IndexerDep,
+    background: BackgroundTasks,
+) -> Document:
+    """Index the document again (for example after ``failed``). Safe to repeat."""
+    document = await _get_document(db, access, document_id)
+    document.status = DocumentStatus.READY
+    document.error = None
+    await db.commit()
+    background.add_task(indexer.index_document, access.workspace.id, document.id)
+    return document
+
+
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
-    document_id: uuid.UUID, access: MemberAccess, db: DbSession, storage: StorageDep
+    document_id: uuid.UUID,
+    access: MemberAccess,
+    db: DbSession,
+    storage: StorageDep,
+    store: VectorStoreDep,
 ) -> Response:
-    """Delete the document, its chunks and the stored file (uploader or workspace owner)."""
+    """Delete the stored file, the vectors, the chunks and the document (uploader or owner)."""
     document = await _get_document(db, access, document_id)
     if document.uploaded_by != access.user.id and not access.is_owner:
         raise ForbiddenError("Only the uploader or the workspace owner can delete this document.")
-    # The file goes first: if a later step fails, retrying the delete finishes the job and no
-    # orphaned file is ever left behind (requirement R11).
+    workspace_id = access.workspace.id
+    # Order: file, vectors, rows. If a step fails the row is still there, so retrying the
+    # delete finishes the job; nothing is ever orphaned (requirement R11).
     await storage.delete(document.storage_key)
+    await _delete_vectors(store, workspace_id, document.id)
     await db.execute(
         delete(Document).where(
             Document.id == document.id, Document.workspace_id == access.workspace.id
         )
     )  # chunks follow through ON DELETE CASCADE
     await db.commit()
+    # Again after the rows are gone: an indexing run that was still writing when the first
+    # delete ran has now either finished (removed here) or will see the row missing and clean
+    # up itself. Best effort; search ignores vectors without a chunk row anyway.
+    try:
+        await store.delete_document(workspace_id, document.id)
+    except Exception:
+        logger.warning("second vector delete failed", extra={"document_id": str(document.id)})
     logger.info(
         "document deleted",
         extra={"workspace_id": str(access.workspace.id), "document_id": str(document.id)},
@@ -266,6 +311,18 @@ async def _read_upload(request: Request, limit: int) -> tuple[bytes, str | None]
         return data, upload.filename
     finally:
         await form.close()
+
+
+async def _delete_vectors(
+    store: VectorStore, workspace_id: uuid.UUID, document_id: uuid.UUID
+) -> None:
+    try:
+        await store.delete_document(workspace_id, document_id)
+    except Exception as exc:
+        logger.exception("vector delete failed", extra={"document_id": str(document_id)})
+        raise ServiceUnavailableError(
+            "The search index is unavailable, so the document was not deleted. Try again."
+        ) from exc
 
 
 async def _find_by_hash(db: AsyncSession, workspace_id: uuid.UUID, sha256: str) -> uuid.UUID | None:

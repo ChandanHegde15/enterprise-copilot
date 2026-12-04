@@ -9,20 +9,25 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, documents, health, workspaces
+from app.api import auth, documents, health, search, workspaces
 from app.auth.google import GoogleOAuth
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import request_context_middleware
 from app.db.session import create_engine, create_session_factory
+from app.search.embeddings import Embedder, FastEmbedder
+from app.search.indexing import Indexer
+from app.search.vector_store import VectorStore
 from app.storage import LocalStorage
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, embedder: Embedder | None = None) -> FastAPI:
+    """Build the API. ``embedder`` replaces the real models (tests use a fast fake)."""
     settings = settings or get_settings()
+    embedder = embedder or FastEmbedder(settings)
     configure_logging(settings.log_level, json_output=settings.is_production)
 
     @asynccontextmanager
@@ -30,10 +35,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         engine = create_engine(settings)
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
+        # Models load on first use; Qdrant is contacted on first use (startup never waits).
+        vector_store = VectorStore.from_settings(settings, embedder.dense_size)
+        app.state.vector_store = vector_store
+        app.state.indexer = Indexer(app.state.session_factory, embedder, vector_store, settings)
         logger.info("startup", extra={"env": settings.env.value, "version": settings.app_version})
         try:
             yield
         finally:
+            await vector_store.close()
             await engine.dispose()
             logger.info("shutdown")
 
@@ -49,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.google_oauth = GoogleOAuth(settings)
     app.state.storage = LocalStorage(settings.storage_dir)
+    app.state.embedder = embedder
 
     app.add_middleware(
         CORSMiddleware,
@@ -65,4 +76,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(workspaces.router)
     app.include_router(documents.router)
+    app.include_router(search.router)
     return app

@@ -80,7 +80,10 @@ def test_unhandled_error_hides_internals() -> None:
 def test_ready_reports_unreachable_database(client: TestClient) -> None:
     response = client.get("/ready")
     assert response.status_code == 503
-    assert response.json() == {"status": "not_ready", "checks": {"database": "error"}}
+    assert response.json() == {
+        "status": "not_ready",
+        "checks": {"database": "error", "qdrant": "error"},
+    }
 
 
 def test_cors_allows_configured_origin_only(client: TestClient) -> None:

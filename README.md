@@ -11,8 +11,9 @@ An AI assistant that answers questions from a company's own documents, with veri
 | M1 Backend foundation | FastAPI app, settings from env, JSON logs with request IDs, RFC 9457 error responses, `/health` and `/ready`, PostgreSQL schema with Alembic migrations, CI |
 | M2 Login + workspaces | Google Sign-In (OIDC with PKCE), server-side sessions in an httpOnly cookie, workspaces with owner/member roles, add members by email, cross-workspace isolation (outsiders get 404) |
 | M3 Document ingestion | Upload PDF, Markdown and text files (type, content and size checks), original files stored, text extracted with page numbers and headings, overlapping chunks, duplicate detection by content hash, delete removes rows and the stored file |
+| M4 Indexing + hybrid search | Background indexing into Qdrant (dense `bge-small-en-v1.5` embeddings + BM25 keywords, CPU-only via fastembed), status `ready` → `indexed`/`failed` with retry, `/search` in four modes (dense, BM25, hybrid with RRF fusion, hybrid + cross-encoder rerank), every result with its document, page and heading, two layers of workspace isolation, delete removes the vectors |
 
-Next: embeddings and hybrid search (M4).
+Next: grounded answers with citations (M5).
 
 ## Run locally (Windows / macOS / Linux)
 
@@ -36,6 +37,8 @@ alembic upgrade head
 uvicorn app.main:create_app --factory --reload
 ```
 
+The search models (~150 MB) download on first use into `.cache/models` at the repository root (`MODEL_CACHE_DIR` changes this).
+
 > Use `127.0.0.1`, not `localhost`, in database URLs on Windows: `localhost` tries IPv6 first and adds ~2 s to every new connection.
 
 ## Sign in
@@ -48,7 +51,7 @@ uvicorn app.main:create_app --factory --reload
 
 | Method and path | Purpose |
 |---|---|
-| `GET /health`, `GET /ready` | Liveness; database readiness |
+| `GET /health`, `GET /ready` | Liveness; database and Qdrant readiness |
 | `GET /api/v1/auth/google/login` | Start Google Sign-In |
 | `GET /api/v1/auth/google/callback` | Google redirects here; creates the session |
 | `GET /api/v1/auth/me` | The signed-in user |
@@ -61,7 +64,18 @@ uvicorn app.main:create_app --factory --reload
 | `GET /api/v1/workspaces/{id}/documents` | List documents, newest first |
 | `GET /api/v1/workspaces/{id}/documents/{doc}` | One document with its status, page count and chunk count |
 | `GET /api/v1/workspaces/{id}/documents/{doc}/chunks` | The document's chunks with page numbers and headings |
-| `DELETE /api/v1/workspaces/{id}/documents/{doc}` | Delete the document, its chunks and the stored file (uploader or owner) |
+| `POST /api/v1/workspaces/{id}/documents/{doc}/reindex` | Index the document again (e.g. after `failed`); safe to repeat |
+| `DELETE /api/v1/workspaces/{id}/documents/{doc}` | Delete the stored file, the vectors, the chunks and the document (uploader or owner) |
+| `POST /api/v1/workspaces/{id}/search` | `{"query": "...", "mode": "hybrid", "top_k": 10}`; modes `dense`, `bm25`, `hybrid`, `hybrid_rerank`. Returns passages with document, page, heading and score |
+
+After upload a document is `ready`; indexing then runs in the background until it is `indexed` (searchable) or `failed`.
+
+## Search and isolation
+
+- One Qdrant collection; each chunk is a point with a `dense` vector (meaning) and a `bm25` sparse vector (exact words such as error codes; Qdrant applies IDF). The payload holds only IDs.
+- Hybrid fuses both rankings with Reciprocal Rank Fusion: in the local check, BM25 alone finds `E4021` but misses "vacation allowance" (the text says "paid leave"), dense finds the paraphrase, and hybrid finds both.
+- Every vector query takes the workspace ID as a required argument and filters by it (a tenant index); the hits are then joined to PostgreSQL with the workspace filter applied again. Leak tests cover each layer and fail when that layer's filter is removed.
+- Memory (measured on CPU): the API with the embedding models is ~400 MB with `EMBED_BATCH_SIZE=8`, `MODEL_THREADS=1`; the reranker adds ~330 MB, so `RERANK_ENABLED=false` on 512 MB servers.
 
 Interactive docs: http://127.0.0.1:8000/docs (local only).
 
@@ -69,7 +83,7 @@ Interactive docs: http://127.0.0.1:8000/docs (local only).
 
 ```bash
 cd backend
-pytest -q                     # unit tests + DB tests (DB tests skip if Postgres is not running)
+pytest -q                     # unit + integration tests (skip if Postgres/Qdrant are not running)
 pytest -q -m "not integration"   # unit tests only, nothing needs to be running
 ruff check . && ruff format --check .
 ```
@@ -86,5 +100,6 @@ ruff check . && ruff format --check .
 | `backend/app/workspaces` | Workspace access control, reused by every workspace-scoped endpoint |
 | `backend/app/ingestion` | File checks, text extraction (PDF pages, Markdown headings) and chunking |
 | `backend/app/storage` | Storage for original files (a local folder in development) |
-| `backend/tests` | Unit tests; `tests/integration` needs PostgreSQL |
+| `backend/app/search` | Models (embeddings, BM25, reranker), the Qdrant store, background indexing, search modes |
+| `backend/tests` | Unit tests; `tests/integration` needs PostgreSQL and Qdrant |
 | `infra/` | Local service configuration |
