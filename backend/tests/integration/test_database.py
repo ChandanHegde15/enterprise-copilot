@@ -30,7 +30,15 @@ def _user(suffix: str | None = None) -> User:
 async def test_migrations_create_expected_tables(db_engine: AsyncEngine) -> None:
     async with db_engine.connect() as conn:
         tables = await conn.run_sync(lambda sync_conn: set(inspect(sync_conn).get_table_names()))
-    expected = {"users", "workspaces", "workspace_members", "auth_sessions", "alembic_version"}
+    expected = {
+        "users",
+        "workspaces",
+        "workspace_members",
+        "auth_sessions",
+        "documents",
+        "chunks",
+        "alembic_version",
+    }
     assert expected <= tables
 
 

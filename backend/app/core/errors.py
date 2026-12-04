@@ -55,6 +55,21 @@ class ForbiddenError(AppError):
     title = "Forbidden"
 
 
+class PayloadTooLargeError(AppError):
+    status_code = 413
+    title = "Content too large"
+
+
+class UnsupportedMediaTypeError(AppError):
+    status_code = 415
+    title = "Unsupported media type"
+
+
+class UnprocessableError(AppError):
+    status_code = 422
+    title = "Unprocessable content"
+
+
 class ServiceUnavailableError(AppError):
     status_code = 503
     title = "Service unavailable"

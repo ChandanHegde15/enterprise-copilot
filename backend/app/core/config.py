@@ -78,6 +78,14 @@ class Settings(BaseSettings):
     session_ttl_hours: int = Field(default=168, ge=1, le=24 * 30)
     session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
 
+    # Document ingestion. Original files go to a local folder in development (git-ignored);
+    # production switches to S3-compatible storage (Cloudflare R2) in Module 8.
+    storage_dir: str = "data/uploads"
+    max_upload_mb: int = Field(default=20, ge=1, le=200)
+    max_pdf_pages: int = Field(default=1000, ge=1, le=10_000)
+    chunk_size_chars: int = Field(default=1000, ge=200, le=8000)
+    chunk_overlap_chars: int = Field(default=150, ge=0, le=2000)
+
     @field_validator("database_url")
     @classmethod
     def _normalize_db_url(cls, value: str) -> str:
@@ -99,6 +107,13 @@ class Settings(BaseSettings):
         return level
 
     @model_validator(mode="after")
+    def _chunk_overlap_fits(self) -> Settings:
+        # A large overlap would make every chunk mostly a copy of the previous one.
+        if self.chunk_overlap_chars * 2 > self.chunk_size_chars:
+            raise ValueError("CHUNK_OVERLAP_CHARS must be at most half of CHUNK_SIZE_CHARS")
+        return self
+
+    @model_validator(mode="after")
     def _production_guards(self) -> Settings:
         if self.env is Environment.PRODUCTION:
             if "*" in self.cors_origins:
@@ -114,6 +129,10 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.env is Environment.PRODUCTION
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
 
     @property
     def dev_login_enabled(self) -> bool:

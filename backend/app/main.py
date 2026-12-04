@@ -9,13 +9,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, health, workspaces
+from app.api import auth, documents, health, workspaces
 from app.auth.google import GoogleOAuth
 from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import request_context_middleware
 from app.db.session import create_engine, create_session_factory
+from app.storage import LocalStorage
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.google_oauth = GoogleOAuth(settings)
+    app.state.storage = LocalStorage(settings.storage_dir)
 
     app.add_middleware(
         CORSMiddleware,
@@ -62,4 +64,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(workspaces.router)
+    app.include_router(documents.router)
     return app

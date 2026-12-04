@@ -10,8 +10,9 @@ An AI assistant that answers questions from a company's own documents, with veri
 |---|---|
 | M1 Backend foundation | FastAPI app, settings from env, JSON logs with request IDs, RFC 9457 error responses, `/health` and `/ready`, PostgreSQL schema with Alembic migrations, CI |
 | M2 Login + workspaces | Google Sign-In (OIDC with PKCE), server-side sessions in an httpOnly cookie, workspaces with owner/member roles, add members by email, cross-workspace isolation (outsiders get 404) |
+| M3 Document ingestion | Upload PDF, Markdown and text files (type, content and size checks), original files stored, text extracted with page numbers and headings, overlapping chunks, duplicate detection by content hash, delete removes rows and the stored file |
 
-Next: document upload and ingestion (M3).
+Next: embeddings and hybrid search (M4).
 
 ## Run locally (Windows / macOS / Linux)
 
@@ -56,6 +57,11 @@ uvicorn app.main:create_app --factory --reload
 | `GET /api/v1/workspaces/{id}` | One workspace (404 if you are not a member) |
 | `GET /api/v1/workspaces/{id}/members` | List members |
 | `POST /api/v1/workspaces/{id}/members` | Add a member by email (owner only; the person must have signed in once) |
+| `POST /api/v1/workspaces/{id}/documents` | Upload a file (multipart field `file`; `.pdf`, `.md`, `.txt`; 20 MB max). 409 if the same content is already in the workspace |
+| `GET /api/v1/workspaces/{id}/documents` | List documents, newest first |
+| `GET /api/v1/workspaces/{id}/documents/{doc}` | One document with its status, page count and chunk count |
+| `GET /api/v1/workspaces/{id}/documents/{doc}/chunks` | The document's chunks with page numbers and headings |
+| `DELETE /api/v1/workspaces/{id}/documents/{doc}` | Delete the document, its chunks and the stored file (uploader or owner) |
 
 Interactive docs: http://127.0.0.1:8000/docs (local only).
 
@@ -74,9 +80,11 @@ ruff check . && ruff format --check .
 |---|---|
 | `backend/app/core` | Settings, logging, error format, request-ID middleware |
 | `backend/app/db` | SQLAlchemy base, sessions, Alembic migrations |
-| `backend/app/models.py` | ORM models (users, workspaces, memberships, login sessions) |
+| `backend/app/models.py` | ORM models (users, workspaces, memberships, login sessions, documents, chunks) |
 | `backend/app/api` | HTTP routes |
 | `backend/app/auth` | Google Sign-In, sessions, the current-user dependency |
 | `backend/app/workspaces` | Workspace access control, reused by every workspace-scoped endpoint |
+| `backend/app/ingestion` | File checks, text extraction (PDF pages, Markdown headings) and chunking |
+| `backend/app/storage` | Storage for original files (a local folder in development) |
 | `backend/tests` | Unit tests; `tests/integration` needs PostgreSQL |
 | `infra/` | Local service configuration |

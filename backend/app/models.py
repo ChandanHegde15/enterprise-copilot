@@ -2,6 +2,7 @@
 
 Module 1 defines identity and tenancy: users, workspaces, and memberships.
 Module 2 adds server-side login sessions.
+Module 3 adds uploaded documents and their text chunks.
 Every later content table will carry ``workspace_id`` so access can be enforced
 on every query (FINAL_PLAN.md, requirement R3).
 """
@@ -13,12 +14,17 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
+    Integer,
     String,
+    Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -30,6 +36,25 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 class WorkspaceRole(enum.StrEnum):
     OWNER = "owner"
     MEMBER = "member"
+
+
+class DocumentStatus(enum.StrEnum):
+    PROCESSING = "processing"  # stored, text not yet extracted
+    READY = "ready"  # text extracted and chunked
+    INDEXED = "indexed"  # chunks embedded and searchable (Module 4)
+    FAILED = "failed"
+
+
+def _str_enum(enum_cls: type[enum.StrEnum], name: str) -> Enum:
+    """A VARCHAR column with a CHECK constraint (no native PostgreSQL enum to migrate)."""
+    return Enum(
+        enum_cls,
+        name=name,
+        native_enum=False,
+        create_constraint=True,
+        length=16,
+        values_callable=lambda members: [m.value for m in members],
+    )
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -116,3 +141,61 @@ class AuthSession(UUIDPrimaryKeyMixin, Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     user: Mapped[User] = relationship()
+
+
+class Document(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """An uploaded file. The original bytes live in object storage under ``storage_key``."""
+
+    __tablename__ = "documents"
+    __table_args__ = (
+        # Duplicate detection: the same content can be stored once per workspace.
+        UniqueConstraint("workspace_id", "sha256"),
+        # Target of the chunks' composite foreign key (a chunk's workspace = its document's).
+        UniqueConstraint("id", "workspace_id"),
+        CheckConstraint("size_bytes > 0", name="size_positive"),
+        CheckConstraint("char_length(sha256) = 64", name="sha256_length"),
+        CheckConstraint("chunk_count >= 0", name="chunk_count_non_negative"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    filename: Mapped[str] = mapped_column(String(255))
+    media_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(512), unique=True)
+    status: Mapped[DocumentStatus] = mapped_column(_str_enum(DocumentStatus, "document_status"))
+    error: Mapped[str | None] = mapped_column(String(500))
+    page_count: Mapped[int | None] = mapped_column(Integer)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+
+
+class Chunk(UUIDPrimaryKeyMixin, Base):
+    """A passage of a document: the unit that is searched and cited."""
+
+    __tablename__ = "chunks"
+    __table_args__ = (
+        # The database guarantees a chunk belongs to the same workspace as its document.
+        ForeignKeyConstraint(
+            ["document_id", "workspace_id"],
+            ["documents.id", "documents.workspace_id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("document_id", "ordinal"),
+        Index("ix_chunks_workspace_id", "workspace_id"),
+        CheckConstraint("ordinal >= 0", name="ordinal_non_negative"),
+        CheckConstraint("page IS NULL OR page >= 1", name="page_positive"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    document_id: Mapped[uuid.UUID] = mapped_column()
+    ordinal: Mapped[int] = mapped_column(Integer)
+    text: Mapped[str] = mapped_column(Text)
+    page: Mapped[int | None] = mapped_column(Integer)  # 1-based; None for Markdown/text
+    heading: Mapped[str | None] = mapped_column(String(500))
+    char_count: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
