@@ -212,6 +212,55 @@ async def list_chunks(
     return list(rows)
 
 
+class PassageOut(BaseModel):
+    """One chunk with the chunks around it, for showing a citation in context."""
+
+    document: DocumentOut
+    chunk: ChunkOut
+    before: list[ChunkOut]  # in reading order, nearest last
+    after: list[ChunkOut]  # in reading order, nearest first
+
+
+@router.get("/{document_id}/chunks/{chunk_id}", response_model=PassageOut)
+async def get_passage(
+    document_id: uuid.UUID,
+    chunk_id: uuid.UUID,
+    access: MemberAccess,
+    db: DbSession,
+    context: int = Query(default=1, ge=0, le=3, description="Neighbouring chunks on each side"),
+) -> PassageOut:
+    """A chunk plus up to ``context`` neighbours on each side (the evidence panel)."""
+    document = await _get_document(db, access, document_id)
+    chunk = await db.scalar(
+        select(Chunk).where(
+            Chunk.id == chunk_id,
+            Chunk.document_id == document.id,
+            Chunk.workspace_id == access.workspace.id,
+        )
+    )
+    if chunk is None:
+        raise NotFoundError("Passage not found.")
+    neighbours = list(
+        await db.scalars(
+            select(Chunk)
+            .where(
+                Chunk.workspace_id == access.workspace.id,
+                Chunk.document_id == document.id,
+                Chunk.ordinal >= chunk.ordinal - context,
+                Chunk.ordinal <= chunk.ordinal + context,
+                Chunk.id != chunk.id,
+            )
+            .order_by(Chunk.ordinal)
+        )
+    )
+    return PassageOut(
+        document=DocumentOut.model_validate(document),
+        chunk=ChunkOut.model_validate(chunk),
+        before=[ChunkOut.model_validate(c) for c in neighbours if c.ordinal < chunk.ordinal],
+        after=[ChunkOut.model_validate(c) for c in neighbours if c.ordinal > chunk.ordinal],
+    )
+
+
 @router.post(
     "/{document_id}/reindex", status_code=status.HTTP_202_ACCEPTED, response_model=DocumentOut
 )

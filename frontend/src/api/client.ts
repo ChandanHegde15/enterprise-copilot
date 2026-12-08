@@ -1,0 +1,174 @@
+/**
+ * The only way the app talks to the backend.
+ *
+ * - Same origin: `/api` is proxied (Vite locally, a Vercel rewrite in production), so the
+ *   httpOnly session cookie travels automatically and stays first-party.
+ * - Errors are RFC 9457 problem+json; they become an `ApiError` whose `message` is the server's
+ *   `detail`, ready to show to the user.
+ * - A 401 tells the app to go to the login page (see `onUnauthorized`).
+ */
+import type { components } from './schema'
+
+export type Schemas = components['schemas']
+export type User = Schemas['UserOut']
+export type Providers = Schemas['ProvidersOut']
+export type Workspace = Schemas['WorkspaceOut']
+export type Member = Schemas['MemberOut']
+export type DocumentInfo = Schemas['DocumentOut']
+export type DocumentStatus = Schemas['DocumentStatus']
+export type Passage = Schemas['PassageOut']
+export type Source = Schemas['SourceOut']
+export type SourceCreate = Schemas['SourceCreate']
+export type SourceUpdate = Schemas['SourceUpdate']
+
+/** What a sync stores in `source.last_sync` (see backend `app/connectors/sync.py`). */
+export interface SyncSummary {
+  commit_sha: string
+  counts: { added: number; changed: number; removed: number; unchanged: number; skipped: number }
+  added: string[]
+  changed: string[]
+  removed: string[]
+  skipped: { path: string; reason: string }[]
+}
+
+export interface Problem {
+  type?: string
+  title?: string
+  status?: number
+  detail?: string
+  errors?: { loc: (string | number)[]; msg: string; type: string }[]
+  [key: string]: unknown
+}
+
+export class ApiError extends Error {
+  readonly status: number
+  readonly problem: Problem
+
+  constructor(status: number, problem: Problem) {
+    super(describeProblem(status, problem))
+    this.name = 'ApiError'
+    this.status = status
+    this.problem = problem
+  }
+}
+
+/** A readable sentence for the user, preferring the server's own words. */
+export function describeProblem(status: number, problem: Problem): string {
+  if (problem.errors?.length) {
+    // FastAPI validation: name the field and the reason ("repository: Value error, ...").
+    return problem.errors
+      .map((e) => {
+        const field = e.loc.filter((part) => part !== 'body').join('.')
+        const msg = e.msg.replace(/^Value error, /, '')
+        return field ? `${field}: ${msg}` : msg
+      })
+      .join('; ')
+  }
+  if (problem.detail) return problem.detail
+  if (problem.title) return problem.title
+  if (status === 0) return 'Cannot reach the server. Check your connection and try again.'
+  return `The request failed (HTTP ${status}).`
+}
+
+let unauthorizedHandler: (() => void) | null = null
+
+/** Called (once per 401) so the app can clear its state and show the login page. */
+export function onUnauthorized(handler: () => void): void {
+  unauthorizedHandler = handler
+}
+
+async function toProblem(response: Response): Promise<Problem> {
+  const text = await response.text()
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (parsed && typeof parsed === 'object') return parsed as Problem
+  } catch {
+    // Not JSON (a proxy error page, for example): fall through.
+  }
+  return { status: response.status, title: response.statusText }
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'
+  body?: unknown
+  query?: Record<string, string | number | undefined>
+  signal?: AbortSignal
+  /** Set for calls where a 401 is an expected answer (the "who am I" check). */
+  quiet401?: boolean
+}
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, query, signal, quiet401 = false } = options
+  let url = `/api/v1${path}`
+  if (query) {
+    const params = new URLSearchParams()
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined) params.set(key, String(value))
+    }
+    const qs = params.toString()
+    if (qs) url += `?${qs}`
+  }
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method,
+      signal,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(0, {})
+  }
+  if (!response.ok) {
+    const problem = await toProblem(response)
+    if (response.status === 401 && !quiet401) unauthorizedHandler?.()
+    throw new ApiError(response.status, problem)
+  }
+  if (response.status === 204) return undefined as T
+  return (await response.json()) as T
+}
+
+/**
+ * Upload one file with progress. `fetch` cannot report upload progress, so this uses XHR.
+ * Resolves with the created document; rejects with an `ApiError` (409 duplicate, 413, 415, 422).
+ */
+export function uploadDocument(
+  workspaceId: string,
+  file: File,
+  onProgress: (fraction: number) => void,
+  signal?: AbortSignal,
+): Promise<DocumentInfo> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `/api/v1/workspaces/${workspaceId}/documents`)
+    xhr.withCredentials = true
+    xhr.responseType = 'text'
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable) onProgress(event.loaded / event.total)
+    }
+    xhr.onload = () => {
+      let parsed: unknown = null
+      try {
+        parsed = JSON.parse(xhr.responseText)
+      } catch {
+        parsed = null
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(parsed as DocumentInfo)
+        return
+      }
+      const problem: Problem =
+        parsed && typeof parsed === 'object' ? (parsed as Problem) : { status: xhr.status }
+      if (xhr.status === 401) unauthorizedHandler?.()
+      reject(new ApiError(xhr.status, problem))
+    }
+    xhr.onerror = () => reject(new ApiError(0, {}))
+    xhr.onabort = () => reject(new DOMException('Upload cancelled', 'AbortError'))
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
+  })
+}

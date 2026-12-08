@@ -230,3 +230,12 @@ def test_session_cookie_flags_in_production() -> None:
     assert "HttpOnly" in cookie
     assert "Secure" in cookie
     assert "SameSite=lax" in cookie
+
+
+def test_providers_reflect_configuration(client: TestClient) -> None:
+    assert client.get("/api/v1/auth/providers").json() == {"google": False, "dev_login": True}
+    settings = make_settings(google_client_id=CLIENT_ID, google_client_secret="secret")
+    with TestClient(create_app(settings)) as api:
+        assert api.get("/api/v1/auth/providers").json() == {"google": True, "dev_login": True}
+    with TestClient(create_app(make_production_settings()), raise_server_exceptions=False) as api:
+        assert api.get("/api/v1/auth/providers").json() == {"google": True, "dev_login": False}

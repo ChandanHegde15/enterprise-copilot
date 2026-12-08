@@ -45,11 +45,24 @@ class DevLogin(BaseModel):
     name: str | None = Field(default=None, max_length=200)
 
 
+class ProvidersOut(BaseModel):
+    """Which sign-in methods this server offers (the login page shows only these)."""
+
+    google: bool
+    dev_login: bool
+
+
 def _google(request: Request) -> GoogleOAuth:
     google: GoogleOAuth = request.app.state.google_oauth
     if not google.configured:
         raise ServiceUnavailableError("Google sign-in is not configured on this server.")
     return google
+
+
+@router.get("/providers", response_model=ProvidersOut)
+async def providers(request: Request, settings: AppSettings) -> ProvidersOut:
+    google: GoogleOAuth = request.app.state.google_oauth
+    return ProvidersOut(google=google.configured, dev_login=settings.dev_login_enabled)
 
 
 @router.get("/google/login", status_code=status.HTTP_302_FOUND)

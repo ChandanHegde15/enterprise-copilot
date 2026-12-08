@@ -20,6 +20,9 @@ dist/
 # Node (frontend, Module 7)
 node_modules/
 .next/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/
 
 # Local data, model caches
 data/

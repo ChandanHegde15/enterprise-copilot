@@ -159,6 +159,44 @@ def test_list_and_get_documents(api: TestClient) -> None:
     assert api.get(docs_url(ws, f"/{uuid.uuid4()}"), headers=user).status_code == 404
 
 
+def test_passage_comes_with_its_neighbours(api: TestClient) -> None:
+    user = login(api)
+    ws = create_workspace(api, user)
+    doc = upload(api, user, ws).json()
+    chunks = api.get(docs_url(ws, f"/{doc['id']}/chunks"), headers=user).json()
+    assert len(chunks) >= 4
+
+    middle = chunks[2]
+    response = api.get(docs_url(ws, f"/{doc['id']}/chunks/{middle['id']}"), headers=user)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["document"]["id"] == doc["id"]
+    assert body["document"]["filename"] == "handbook.pdf"
+    assert body["chunk"] == middle
+    assert body["before"] == [chunks[1]]
+    assert body["after"] == [chunks[3]]
+
+    wide = api.get(
+        docs_url(ws, f"/{doc['id']}/chunks/{middle['id']}"), params={"context": 2}, headers=user
+    ).json()
+    assert wide["before"] == chunks[0:2]
+    assert wide["after"] == chunks[3:5]
+
+    first = api.get(docs_url(ws, f"/{doc['id']}/chunks/{chunks[0]['id']}"), headers=user).json()
+    assert first["before"] == []
+    assert first["after"] == [chunks[1]]
+
+    # A chunk of another document of the same workspace is not reachable under this one.
+    other = upload(api, user, ws, "other.txt", b"Another file entirely.").json()
+    other_chunk = api.get(docs_url(ws, f"/{other['id']}/chunks"), headers=user).json()[0]
+    misplaced = api.get(docs_url(ws, f"/{doc['id']}/chunks/{other_chunk['id']}"), headers=user)
+    assert misplaced.status_code == 404
+    unknown = api.get(docs_url(ws, f"/{doc['id']}/chunks/{uuid.uuid4()}"), headers=user)
+    assert unknown.status_code == 404
+    too_wide = docs_url(ws, f"/{doc['id']}/chunks/{middle['id']}")
+    assert api.get(too_wide, params={"context": 9}, headers=user).status_code == 422
+
+
 def test_members_can_upload_and_read(api: TestClient) -> None:
     owner = login(api)
     ws = create_workspace(api, owner)
@@ -302,6 +340,7 @@ def test_leak_outsider_gets_404_on_every_document_route(api: TestClient, storage
     user_a, user_b = login(api), login(api)
     ws_a = create_workspace(api, user_a, "A's workspace")
     doc = upload(api, user_a, ws_a, "a-secret-plan.txt", b"Project Falcon launches in May.").json()
+    chunk = api.get(docs_url(ws_a, f"/{doc['id']}/chunks"), headers=user_a).json()[0]
 
     not_found = api.get(docs_url(str(uuid.uuid4())), headers=user_b)
     assert not_found.status_code == 404
@@ -310,6 +349,7 @@ def test_leak_outsider_gets_404_on_every_document_route(api: TestClient, storage
         ("GET", docs_url(ws_a)),
         ("GET", docs_url(ws_a, f"/{doc['id']}")),
         ("GET", docs_url(ws_a, f"/{doc['id']}/chunks")),
+        ("GET", docs_url(ws_a, f"/{doc['id']}/chunks/{chunk['id']}")),
         ("DELETE", docs_url(ws_a, f"/{doc['id']}")),
     ]
     for method, path in requests:
@@ -334,8 +374,10 @@ def test_leak_document_id_cannot_be_read_through_own_workspace(api: TestClient) 
     user_a, user_b = login(api), login(api)
     ws_a, ws_b = create_workspace(api, user_a), create_workspace(api, user_b)
     doc = upload(api, user_a, ws_a, "secret.txt", b"Salary bands for 2027.").json()
+    chunk = api.get(docs_url(ws_a, f"/{doc['id']}/chunks"), headers=user_a).json()[0]
 
-    for method, suffix in [("GET", ""), ("GET", "/chunks"), ("DELETE", "")]:
+    suffixes = [("GET", ""), ("GET", "/chunks"), ("GET", f"/chunks/{chunk['id']}"), ("DELETE", "")]
+    for method, suffix in suffixes:
         response = api.request(method, docs_url(ws_b, f"/{doc['id']}{suffix}"), headers=user_b)
         assert response.status_code == 404, (method, suffix)
         assert "Salary" not in response.text
