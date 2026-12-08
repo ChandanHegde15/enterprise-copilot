@@ -63,7 +63,7 @@ The requirements are ranked by what enterprise buyers of knowledge assistants as
 
 ```mermaid
 flowchart LR
-  U[Browser] --> FE[Next.js · Vercel]
+  U[Browser] --> FE[React + Vite SPA · Vercel]
   FE -->|/api/* proxy| BE[FastAPI · Render Docker]
   BE --> PG[(PostgreSQL · Neon)]
   BE --> QD[(Qdrant Cloud)]
@@ -94,7 +94,7 @@ The pipeline is plain Python. LangGraph is not needed for a single fixed flow.
 
 | Layer | Choice | Reason |
 |---|---|---|
-| Frontend | Next.js, React, TypeScript, Tailwind → **Vercel** | Industry standard; free hosting |
+| Frontend | **React + Vite** (TypeScript), React Router, TanStack Query, Tailwind, Radix UI primitives → **Vercel** (static hosting, `/api` rewrite to the backend) | Everything sits behind a login, so server rendering and SEO add nothing; the FastAPI backend already does all server work. A static single-page app is simpler, quick to build, and free to host |
 | Backend | Python 3.12, **FastAPI**, Pydantic v2, SQLAlchemy 2 (async), Alembic → **Render** (Docker, free) | Typed, async; a long-running process allows background ingestion |
 | Auth | Google Sign-In (Authlib) + server-side sessions | Company SSO pattern; no passwords |
 | Database | PostgreSQL (**Neon** free) | System of record |
@@ -114,11 +114,50 @@ The pipeline is plain Python. LangGraph is not needed for a single fixed flow.
 | 4 | **M4 Indexing + hybrid search** | Embeddings + BM25 into Qdrant, background indexing, `/search` (dense, BM25, hybrid, hybrid + rerank) | ✅ Status reaches "indexed" · ✅ search returns relevant chunks with pages · ✅ **leak test:** search never returns another workspace's chunks · ✅ deleting a document removes its vectors |
 | 5 | **M5 Grounded answers** | LLM provider (OpenAI-compatible, plus fake and extractive), prompt v1, JSON answer schema, citation checker, insufficient-evidence rule, conversations and messages, feedback | ✅ A question returns a cited answer (Qwen via Ollama) · ✅ checker removes a fabricated citation (test) · ✅ off-topic question → "insufficient evidence" · ✅ model offline → extractive fallback |
 | 6 | **M6 GitHub connector + evaluation** | Public repository ingestion (Markdown/text/code by glob), sync by commit SHA (added/changed/removed), 30-question retrieval evaluation comparing the 4 search modes | ✅ Sync after a new commit picks up exactly the changed files · ✅ a removed file disappears from search · ✅ evaluation report with Recall@5/10 and MRR for the 4 modes; the default mode is chosen from the data |
-| 7–8 | **M7 Frontend** | Login page, workspace switcher, sources and documents page (upload, GitHub, status), chat with clickable citations and an evidence panel, conversation history, feedback | ✅ The full flow works in the browser: login → upload → ask → citation opens the passage · ✅ no fake buttons · ✅ "insufficient evidence" and fallback states are shown |
+| 7–8 | **M7 Frontend** (React + Vite; design in §5a) | Login page, workspace switcher, sources and documents page (upload, GitHub, live status), chat with clickable citations and an evidence panel, conversation history, feedback, members | ✅ The full flow works in the browser: login → upload → ask → citation opens the passage · ✅ no fake buttons · ✅ "insufficient evidence" and fallback states are shown |
 | 9 | **M8 Deployment** | Neon, Qdrant Cloud, R2, Render (Docker, models baked into the image), Vercel, Modal vLLM endpoint, Google OAuth production redirect, production smoke test | ✅ Public URL works with the laptop off · ✅ smoke test passes (upload → ask → valid citation) · ✅ the app still answers with the fallback when Modal is stopped |
 | 10 | **M9 Hardening + showcase** | Security pass (cross-workspace tests, prompt-injection test documents, secret scan), seeded demo workspace, README with architecture and real evaluation numbers, 2–3 minute demo video | ✅ All tests green · ✅ README numbers come from the saved evaluation run · ✅ demo video recorded |
 
 **Buffer rule:** if a day slips, cut in this order: M6 sync detail → evaluation size → frontend polish. **Never cut the security tests.**
+
+### 5a. M7 frontend design
+
+**Decision (2026-12-08):** React + Vite instead of Next.js. The app is a logged-in tool, so server rendering and SEO bring nothing. The backend already does all the server work, and a static app is the simplest thing that meets the checkpoints. It is still React and TypeScript.
+
+**Stack:**
+- React + TypeScript on Vite; React Router; TanStack Query for server data (caching, polling, retries).
+- Tailwind CSS with Radix UI primitives (dialog, dropdown, tooltip) and `lucide-react` icons; `sonner` for toasts.
+- API types generated from the backend's OpenAPI schema (`openapi-typescript`), so the frontend cannot drift from the API.
+- Only well-known open-source (MIT) libraries, and no hosted services.
+
+**One origin, no CORS cookie trouble:** the browser only ever talks to the frontend's origin.
+- Locally, Vite's dev server proxies `/api` to `127.0.0.1:8000`.
+- In production, a Vercel rewrite sends `/api/*` to Render.
+- The session cookie therefore stays first-party, and `SESSION_COOKIE_SAMESITE` stays `lax`.
+
+**Screens and interactions:**
+
+| Screen | What the user can do | Interactive details |
+|---|---|---|
+| Login | Sign in with Google; a dev login form appears only in local development | Redirects back to the page the user wanted |
+| App shell | Switch workspace, create a workspace, log out | Sidebar with the workspace switcher; the active workspace is in the URL (`/w/:id/...`) |
+| Sources and documents | Upload files; add a GitHub repository; sync; retry a failed document; delete | Drag-and-drop for several files with per-file progress bars. Status badges update live (polling while `ready`/`syncing`). A sync shows its diff (+added ~changed −removed, skipped files with reasons). Failures show the server's message with a Retry button. Deletes ask for confirmation. Synced files can't be deleted one by one, and the UI explains why |
+| Chat | Ask; browse and delete past conversations; rate answers | Enter sends, Shift+Enter adds a line. The question appears at once, and a progress indicator shows while the answer is generated (5–20 s locally). Citation numbers `[n]` are clickable chips; hovering shows the quote, clicking opens the **evidence panel** with file, page or heading, the passage with the quote highlighted, and the passages around it. **Insufficient evidence** shows as a clear notice, not an answer; **fallback** says the model is offline and shows the quoted passages. Feedback is a thumbs up/down with an optional comment. A "details" toggle shows model, search mode and latency |
+| Members | See members; the owner adds people by email | Non-owners see why they can't add people (no dead buttons) |
+| Everywhere | — | Loading skeletons, empty states that say what to do next, toasts with the server's error text, and a redirect to login on 401. Keyboard: `/` focuses the question box, Esc closes the panel |
+
+**Small backend additions:**
+- `GET /workspaces/{id}/documents/{doc}/chunks/{chunk}`: one passage plus its neighbours, for the evidence panel. Workspace-filtered, with a leak test.
+- Local settings: `POST_LOGIN_REDIRECT_URL` points at the frontend, and `CORS_ORIGINS` includes the Vite origin (the Origin check on POSTs).
+
+**Tests:**
+- Vitest + React Testing Library with MSW (mocked API) cover the rendering logic: citations, the three answer states, upload errors and status polling.
+- Playwright end-to-end tests use the **installed Chrome** (`channel: "chrome"`), so there is no browser download. They run against the real backend: dev login → workspace → upload → indexed → ask → click a citation → the panel shows the passage, plus an off-topic question (insufficient evidence) and model-off (fallback).
+- CI gets a frontend job: install, lint, typecheck, unit tests and build. The end-to-end tests stay local, because they need the models.
+
+**Order of work:**
+- **Day 7:** scaffold, generated API client, auth, shell and workspaces, the sources and documents page with live status.
+- **Day 8:** chat, citations and the evidence panel, answer states, feedback, history, members, tests, the CI job and README screenshots.
 
 ## 6. Phase 2 (after the deadline; optional)
 
