@@ -202,7 +202,7 @@ def test_sync_after_a_commit_processes_exactly_the_changed_files(
     owner, ws = owner_ws(api)
     source = add_source(api, owner, ws)
     before = source_documents(api, owner, ws, source["id"])
-    files_before = len(stored_files(storage_dir))
+    assert stored_files(storage_dir) == []  # repository files are never stored
 
     # Commit 2: guide changed, auth removed, retries added; proxies and client untouched.
     commit_2 = {**COMMIT_1_FILES, "docs/guide.md": GUIDE_V2, "docs/retries.md": NEW_PAGE}
@@ -236,7 +236,7 @@ def test_sync_after_a_commit_processes_exactly_the_changed_files(
     assert after["docs/guide.md"]["sha256"] != before["docs/guide.md"]["sha256"]
     guide_id = after["docs/guide.md"]["id"]
     assert vector_count(api, ws, guide_id) == after["docs/guide.md"]["chunk_count"]
-    assert len(stored_files(storage_dir)) == files_before  # +1 added, -1 removed
+    assert stored_files(storage_dir) == []
 
     # New content is searchable and the old version of the changed file is gone.
     texts = [h["text"] for h in search(api, owner, ws, "default timeout", top_k=10)]
@@ -489,7 +489,7 @@ def test_deleting_a_source_purges_its_documents_vectors_and_files(
     assert kept.status_code == 201
     source = add_source(api, owner, ws)
     docs = source_documents(api, owner, ws, source["id"])
-    assert len(stored_files(storage_dir)) == 5
+    assert len(stored_files(storage_dir)) == 1  # the upload; repository files are not stored
 
     assert api.delete(sources_url(ws, f"/{source['id']}"), headers=owner).status_code == 204
 

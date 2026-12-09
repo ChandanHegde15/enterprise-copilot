@@ -1,0 +1,14 @@
+# Keep the build context small and free of secrets.
+.env
+.env.*
+.venv/
+data/
+tests/
+eval/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+Dockerfile
+.dockerignore

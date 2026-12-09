@@ -62,14 +62,28 @@ async def _check_vector_store(request: Request) -> CheckStatus:
         return "error"
 
 
+async def _check_files(request: Request) -> CheckStatus:
+    settings: Settings = request.app.state.settings
+    try:
+        async with asyncio.timeout(settings.ready_check_timeout_s):
+            await request.app.state.storage.ping()
+        return "ok"
+    except Exception as exc:
+        logger.warning("readiness check failed", extra={"check": "files", "error": repr(exc)})
+        return "error"
+
+
 @router.get(
     "/ready",
     response_model=ReadyResponse,
     responses={503: {"model": ReadyResponse, "description": "A dependency is unavailable"}},
 )
 async def ready(request: Request) -> JSONResponse:
+    settings: Settings = request.app.state.settings
     database, qdrant = await asyncio.gather(_check_database(request), _check_vector_store(request))
     checks: dict[str, CheckStatus] = {"database": database, "qdrant": qdrant}
+    if settings.storage_backend == "postgres":  # the separate database for uploaded files
+        checks["files"] = await _check_files(request)
     ok = all(status == "ok" for status in checks.values())
     body = ReadyResponse(status="ready" if ok else "not_ready", checks=checks)
     return JSONResponse(body.model_dump(), status_code=200 if ok else 503)

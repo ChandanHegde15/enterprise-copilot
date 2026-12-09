@@ -1,0 +1,66 @@
+# Render blueprint for the API (FINAL_PLAN.md §5b). Values marked `sync: false` are secrets or
+# deployment URLs: enter them in the Render dashboard, never in this file.
+services:
+  - type: web
+    name: enterprise-copilot-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: ENV
+        value: production
+      # Data services
+      - key: DATABASE_URL # Neon project 1 (pooled connection string)
+        sync: false
+      - key: FILES_DATABASE_URL # Neon project 2, uploaded files only
+        sync: false
+      - key: STORAGE_BACKEND
+        value: postgres
+      - key: WORKSPACE_STORAGE_MB
+        value: "50"
+      - key: MAX_UPLOAD_MB # requests pass through Vercel's rewrite: keep this small
+        value: "4"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: QDRANT_URL
+        sync: false
+      - key: QDRANT_API_KEY
+        sync: false
+      # Sign-in (the frontend's domain: requests reach the API through Vercel's rewrite)
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI # https://<app>.vercel.app/api/v1/auth/google/callback
+        sync: false
+      - key: POST_LOGIN_REDIRECT_URL # https://<app>.vercel.app/
+        sync: false
+      - key: CORS_ORIGINS # https://<app>.vercel.app
+        sync: false
+      # Model (Qwen3 on Modal). LLM_ENABLED=false answers with cited passages only.
+      - key: LLM_ENABLED
+        value: "false"
+      - key: LLM_BASE_URL # https://<modal-app>.modal.run/v1
+        sync: false
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_MODEL
+        value: Qwen/Qwen3-4B
+      - key: LLM_EXTRA_BODY
+        value: '{"chat_template_kwargs": {"enable_thinking": false}}'
+      - key: LLM_TIMEOUT_S # fall back before the proxy gives up on a cold or stopped model
+        value: "25"
+      # Memory: the free server has 512 MB
+      - key: RERANK_ENABLED
+        value: "false"
+      - key: EMBED_BATCH_SIZE
+        value: "8"
+      - key: MODEL_THREADS
+        value: "1"
+      - key: GITHUB_TOKEN # optional: raises GitHub's limit from 60 to 5,000 calls an hour
+        sync: false

@@ -1,7 +1,11 @@
-"""Object storage for original uploaded files.
+"""Storage for original uploaded files.
 
 The API depends only on the ``Storage`` protocol. Development uses ``LocalStorage`` (a folder);
-production adds an S3-compatible implementation (Cloudflare R2) in Module 8.
+production uses ``PostgresStorage`` (``app/storage/postgres.py``): a table in a separate
+database, because the server's disk is wiped on every deploy.
+
+Files from repository sources are not stored: their chunks live in the app database and the
+repository itself keeps the original.
 """
 
 from __future__ import annotations
@@ -23,16 +27,30 @@ def document_key(workspace_id: uuid.UUID, document_id: uuid.UUID) -> str:
     return f"{workspace_id}/{document_id}"
 
 
+def check_key(key: str) -> str:
+    if len(key) > 512 or not _KEY.fullmatch(key):
+        raise ValueError("invalid storage key")
+    return key
+
+
 class Storage(Protocol):
     async def put(self, key: str, data: bytes) -> None: ...
 
-    async def get(self, key: str) -> bytes: ...
+    async def get(self, key: str) -> bytes:
+        """The stored bytes; ``FileNotFoundError`` if there is no such object."""
+        ...
 
     async def exists(self, key: str) -> bool: ...
 
     async def delete(self, key: str) -> None:
         """Remove the object. Deleting a missing object is not an error."""
         ...
+
+    async def ping(self) -> None:
+        """Raise if the storage cannot be reached (readiness check)."""
+        ...
+
+    async def close(self) -> None: ...
 
 
 class LocalStorage:
@@ -42,9 +60,7 @@ class LocalStorage:
         self.root = Path(root).resolve()
 
     def _path(self, key: str) -> Path:
-        if not _KEY.fullmatch(key):
-            raise ValueError("invalid storage key")
-        return self.root / key
+        return self.root / check_key(key)
 
     async def put(self, key: str, data: bytes) -> None:
         await asyncio.to_thread(self._put_sync, self._path(key), data)
@@ -57,6 +73,12 @@ class LocalStorage:
 
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(self._path(key).unlink, missing_ok=True)
+
+    async def ping(self) -> None:
+        return None
+
+    async def close(self) -> None:
+        return None
 
     @staticmethod
     def _put_sync(path: Path, data: bytes) -> None:

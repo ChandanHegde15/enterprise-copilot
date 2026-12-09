@@ -79,7 +79,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Google Callback */
+        /**
+         * Google Callback
+         * @description Finish a Google sign-in.
+         *
+         *     With a frontend (``POST_LOGIN_REDIRECT_URL`` is an absolute URL) a failure sends the browser
+         *     back to ``/login?error=<code>`` there, instead of showing raw JSON. Only a fixed code goes in
+         *     the URL, never a message, so nobody can make the login page display text of their choosing.
+         */
         get: operations["google_callback_api_v1_auth_google_callback_get"];
         put?: never;
         post?: never;

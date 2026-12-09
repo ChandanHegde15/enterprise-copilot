@@ -16,7 +16,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, Query, Request, Response, status
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
@@ -119,6 +119,7 @@ async def upload_document(
     existing = await _find_by_hash(db, workspace_id, sha256)
     if existing is not None:
         raise _duplicate(existing)
+    await _check_workspace_storage(db, workspace_id, len(data), settings.workspace_storage_bytes)
 
     extracted, drafts = await extract_chunks(media_type, data, settings)
 
@@ -318,6 +319,27 @@ async def delete_document(
 
 
 # --------------------------------------------------------------------------------- helpers
+
+
+async def _check_workspace_storage(
+    db: AsyncSession, workspace_id: uuid.UUID, size: int, limit: int
+) -> None:
+    """Uploaded files of a workspace share one quota (repository files are not stored).
+
+    Two uploads at the same moment can both pass; the overshoot is at most one file.
+    """
+    used = await db.scalar(
+        select(func.coalesce(func.sum(Document.size_bytes), 0)).where(
+            Document.workspace_id == workspace_id, Document.source_id.is_(None)
+        )
+    )
+    if used + size > limit:
+        mb = 1024 * 1024
+        raise PayloadTooLargeError(
+            f"This workspace's uploaded files are limited to {limit // mb} MB in total "
+            f"({used / mb:.1f} MB used). Delete documents you no longer need to make room.",
+            extra={"used_bytes": int(used), "limit_bytes": limit},
+        )
 
 
 async def _read_upload(request: Request, limit: int) -> tuple[bytes, str | None]:

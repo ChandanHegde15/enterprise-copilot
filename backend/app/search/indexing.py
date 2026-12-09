@@ -64,6 +64,28 @@ class Indexer:
                 },
             )
 
+    async def resume_unfinished(self) -> int:
+        """Index every document left in ``ready``: indexing runs in the background, so a
+        restart (a deploy, or the server running out of memory) can interrupt it. Returns how
+        many documents were queued; never raises."""
+        try:
+            async with self.session_factory() as db:
+                pending = (
+                    await db.execute(
+                        select(Document.workspace_id, Document.id)
+                        .where(Document.status == DocumentStatus.READY)
+                        .order_by(Document.created_at)
+                    )
+                ).all()
+        except Exception:
+            logger.exception("could not look for unfinished documents")
+            return 0
+        if pending:
+            logger.info("resuming indexing", extra={"documents": len(pending)})
+        for workspace_id, document_id in pending:
+            await self.index_document(workspace_id, document_id)
+        return len(pending)
+
     async def _index(self, workspace_id: uuid.UUID, document_id: uuid.UUID) -> int | None:
         async with self.session_factory() as db:
             chunks = (

@@ -11,12 +11,14 @@ import asyncio
 import os
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from qdrant_client import AsyncQdrantClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -54,6 +56,7 @@ def make_settings(**overrides: object) -> Settings:
         "qdrant_timeout_s": 5,
         "llm_base_url": UNREACHABLE_LLM_URL,
         "llm_timeout_s": 5.0,
+        "resume_indexing_on_startup": False,
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
@@ -70,6 +73,8 @@ def make_production_settings(**overrides: object) -> Settings:
         "google_redirect_uri": "https://api.example.com/api/v1/auth/google/callback",
         "qdrant_url": "https://qdrant.example.com:6333",
         "llm_base_url": "https://llm.example.com/v1",
+        "storage_backend": "postgres",
+        "files_database_url": "postgresql://u:p@127.0.0.1:1/files",
     }
     values.update(overrides)
     return make_settings(**values)
@@ -148,6 +153,43 @@ async def db_session(db_engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
         finally:
             await session.close()
             await transaction.rollback()
+
+
+# ------------------------------------------- integration (the separate files database)
+
+TEST_FILES_DATABASE_NAME = "copilot_files_test"
+
+
+async def _prepare_files_database(url: str) -> str:
+    """Create the files test database next to the app test database and empty it."""
+    parts = urlsplit(url)
+    files_url = urlunsplit(parts._replace(path=f"/{TEST_FILES_DATABASE_NAME}"))
+    admin = create_async_engine(url, isolation_level="AUTOCOMMIT")
+    try:
+        async with admin.connect() as conn:
+            found = await conn.scalar(
+                text("SELECT 1 FROM pg_database WHERE datname = :name"),
+                {"name": TEST_FILES_DATABASE_NAME},
+            )
+            if not found:
+                await conn.execute(text(f'CREATE DATABASE "{TEST_FILES_DATABASE_NAME}"'))
+    finally:
+        await admin.dispose()
+    engine = create_async_engine(files_url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text("DROP TABLE IF EXISTS stored_files"))
+    finally:
+        await engine.dispose()
+    return files_url
+
+
+@pytest.fixture(scope="session")
+def files_database_url(migrated_database: str) -> str:
+    """A second database for uploaded files (like the second Neon project in production)."""
+    return os.environ.get("TEST_FILES_DATABASE_URL") or asyncio.run(
+        _prepare_files_database(migrated_database)
+    )
 
 
 # -------------------------------------------------------------------- integration (Qdrant)

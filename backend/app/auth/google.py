@@ -39,6 +39,10 @@ KeyResolver = Callable[[str], Any]
 class GoogleAuthError(UnauthorizedError):
     title = "Google sign-in failed"
 
+    def __init__(self, detail: str | None = None, *, code: str = "failed") -> None:
+        super().__init__(detail)
+        self.code = code  # short reason for the login page: cancelled, expired or failed
+
 
 @dataclass(frozen=True)
 class GoogleIdentity:

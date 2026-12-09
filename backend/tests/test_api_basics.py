@@ -86,6 +86,18 @@ def test_ready_reports_unreachable_database(client: TestClient) -> None:
     }
 
 
+def test_ready_checks_the_files_database_when_it_is_used() -> None:
+    from app.main import create_app
+    from tests.conftest import make_production_settings
+    from tests.fakes import FakeEmbedder
+
+    app = create_app(make_production_settings(), embedder=FakeEmbedder())
+    with TestClient(app, raise_server_exceptions=False) as api:
+        response = api.get("/ready")
+    assert response.status_code == 503
+    assert response.json()["checks"]["files"] == "error"
+
+
 def test_cors_allows_configured_origin_only(client: TestClient) -> None:
     preflight = {"Access-Control-Request-Method": "POST"}
     allowed = client.options("/health", headers={"Origin": "http://localhost:3000", **preflight})

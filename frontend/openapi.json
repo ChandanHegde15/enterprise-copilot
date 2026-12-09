@@ -103,6 +103,7 @@
           "auth"
         ],
         "summary": "Google Callback",
+        "description": "Finish a Google sign-in.\n\nWith a frontend (``POST_LOGIN_REDIRECT_URL`` is an absolute URL) a failure sends the browser\nback to ``/login?error=<code>`` there, instead of showing raw JSON. Only a fixed code goes in\nthe URL, never a message, so nobody can make the login page display text of their choosing.",
         "operationId": "google_callback_api_v1_auth_google_callback_get",
         "parameters": [
           {

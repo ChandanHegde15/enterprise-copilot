@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -22,7 +23,8 @@ from app.db.session import create_engine, create_session_factory
 from app.search.embeddings import Embedder, FastEmbedder
 from app.search.indexing import Indexer
 from app.search.vector_store import VectorStore
-from app.storage import LocalStorage
+from app.storage import LocalStorage, Storage
+from app.storage.postgres import PostgresStorage
 
 logger = logging.getLogger(__name__)
 
@@ -60,10 +62,16 @@ def create_app(
             app.state.indexer,
             settings,
         )
+        resume: asyncio.Task[int] | None = None
+        if settings.resume_indexing_on_startup:
+            resume = asyncio.create_task(app.state.indexer.resume_unfinished())
         logger.info("startup", extra={"env": settings.env.value, "version": settings.app_version})
         try:
             yield
         finally:
+            if resume is not None and not resume.done():
+                resume.cancel()
+            await app.state.storage.close()
             await vector_store.close()
             await github.close()
             if llm is not None:
@@ -82,7 +90,7 @@ def create_app(
     )
     app.state.settings = settings
     app.state.google_oauth = GoogleOAuth(settings)
-    app.state.storage = LocalStorage(settings.storage_dir)
+    app.state.storage = make_storage(settings)
     app.state.embedder = embedder
     app.state.llm = llm if settings.llm_enabled else None  # None: extractive answers only
     app.state.github = github
@@ -106,3 +114,11 @@ def create_app(
     app.include_router(search.router)
     app.include_router(conversations.router)
     return app
+
+
+def make_storage(settings: Settings) -> Storage:
+    if settings.storage_backend == "postgres":
+        return PostgresStorage.from_url(
+            settings.files_database_url, connect_timeout_s=settings.db_connect_timeout_s
+        )
+    return LocalStorage(settings.storage_dir)

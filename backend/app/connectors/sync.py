@@ -266,7 +266,8 @@ class SourceSyncer:
             "page_count": extracted.page_count,
             "chunk_count": len(drafts),
         }
-        await self.storage.put(key, data)
+        # The file itself is not stored: the chunks are in the database and the repository
+        # keeps the original. storage_key is still set (unique) so every document has one.
         async with self.session_factory() as db:
             try:
                 if old is None:
@@ -297,8 +298,6 @@ class SourceSyncer:
                 await db.commit()
             except Exception:
                 await db.rollback()
-                if old is None:
-                    await self.storage.delete(key)  # never leave a stored file without its row
                 raise
         return document_id
 

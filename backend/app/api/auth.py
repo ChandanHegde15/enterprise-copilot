@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -18,7 +19,7 @@ from app.auth.sessions import (
     set_session_cookie,
 )
 from app.auth.users import get_or_create_dev_user, upsert_google_user
-from app.core.errors import NotFoundError, ServiceUnavailableError
+from app.core.errors import AppError, ConflictError, NotFoundError, ServiceUnavailableError
 from app.core.types import Email
 from app.models import User
 
@@ -91,24 +92,58 @@ async def google_callback(
     state: str | None = None,
     error: str | None = None,
 ) -> RedirectResponse:
-    google = _google(request)
-    login = LoginState.from_cookie(request.cookies.get(OAUTH_COOKIE))
-    if error:
-        raise GoogleAuthError("Sign-in was cancelled or refused at Google.")
-    if login is None:
-        raise GoogleAuthError("The sign-in expired. Please start again.")
-    if not code or not state or not secrets.compare_digest(state, login.state):
-        raise GoogleAuthError("The sign-in request does not match. Please start again.")
+    """Finish a Google sign-in.
 
-    identity = await google.exchange_code(code, login)
-    user = await upsert_google_user(db, identity)
-    token = await create_session(db, user.id, settings)
-    await db.commit()
+    With a frontend (``POST_LOGIN_REDIRECT_URL`` is an absolute URL) a failure sends the browser
+    back to ``/login?error=<code>`` there, instead of showing raw JSON. Only a fixed code goes in
+    the URL, never a message, so nobody can make the login page display text of their choosing.
+    """
+    try:
+        google = _google(request)
+        login = LoginState.from_cookie(request.cookies.get(OAUTH_COOKIE))
+        if error:
+            raise GoogleAuthError("Sign-in was cancelled or refused at Google.", code="cancelled")
+        if login is None:
+            raise GoogleAuthError("The sign-in expired. Please start again.", code="expired")
+        if not code or not state or not secrets.compare_digest(state, login.state):
+            raise GoogleAuthError(
+                "The sign-in request does not match. Please start again.", code="expired"
+            )
+
+        identity = await google.exchange_code(code, login)
+        user = await upsert_google_user(db, identity)
+        token = await create_session(db, user.id, settings)
+        await db.commit()
+    except AppError as exc:
+        login_page = _login_page(settings.post_login_redirect_url)
+        if login_page is None:
+            raise
+        await db.rollback()
+        reason = exc.code if isinstance(exc, GoogleAuthError) else _reason_for(exc)
+        response = RedirectResponse(f"{login_page}?{urlencode({'error': reason})}", status_code=302)
+        response.delete_cookie(OAUTH_COOKIE, path=OAUTH_COOKIE_PATH)
+        return response
 
     response = RedirectResponse(settings.post_login_redirect_url, status_code=302)
     response.delete_cookie(OAUTH_COOKIE, path=OAUTH_COOKIE_PATH)
     set_session_cookie(response, token, settings)
     return response
+
+
+def _login_page(post_login_redirect_url: str) -> str | None:
+    """The frontend's login page, or None when there is no separate frontend (API only)."""
+    parts = urlsplit(post_login_redirect_url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return None
+    return urlunsplit((parts.scheme, parts.netloc, "/login", "", ""))
+
+
+def _reason_for(exc: AppError) -> str:
+    if isinstance(exc, ConflictError):
+        return "account_conflict"  # the email belongs to another Google account
+    if isinstance(exc, ServiceUnavailableError):
+        return "unavailable"
+    return "failed"
 
 
 @router.post("/dev-login", response_model=UserOut)

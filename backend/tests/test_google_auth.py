@@ -239,3 +239,23 @@ def test_providers_reflect_configuration(client: TestClient) -> None:
         assert api.get("/api/v1/auth/providers").json() == {"google": True, "dev_login": True}
     with TestClient(create_app(make_production_settings()), raise_server_exceptions=False) as api:
         assert api.get("/api/v1/auth/providers").json() == {"google": True, "dev_login": False}
+
+
+@pytest.mark.parametrize(
+    ("query", "reason"),
+    [
+        ("error=access_denied", "cancelled"),
+        ("code=c&state=s", "expired"),  # no state cookie: the sign-in expired
+    ],
+)
+def test_failed_callback_returns_to_the_login_page_with_a_reason(query: str, reason: str) -> None:
+    settings = make_settings(
+        google_client_id=CLIENT_ID,
+        google_client_secret="secret",
+        post_login_redirect_url="https://copilot.example.app/",
+    )
+    with TestClient(create_app(settings), raise_server_exceptions=False) as api:
+        response = api.get(f"/api/v1/auth/google/callback?{query}", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == f"https://copilot.example.app/login?error={reason}"
+    assert "ec_session" not in response.cookies

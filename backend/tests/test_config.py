@@ -86,3 +86,29 @@ def test_session_cookie_secure_and_dev_login_by_environment() -> None:
 def test_google_secret_is_not_shown_in_repr() -> None:
     settings = make_production_settings()
     assert "test-client-secret" not in repr(settings)
+
+
+def test_production_requires_database_file_storage() -> None:
+    with pytest.raises(ValidationError, match="STORAGE_BACKEND must be postgres"):
+        make_production_settings(storage_backend="local")
+
+
+def test_postgres_storage_needs_files_database_url() -> None:
+    with pytest.raises(ValidationError, match="needs FILES_DATABASE_URL"):
+        make_settings(storage_backend="postgres", files_database_url="")
+
+
+def test_files_database_must_differ_from_the_app_database() -> None:
+    url = "postgresql://u:p@ep-x.neon.tech/db?sslmode=require"
+    with pytest.raises(ValidationError, match="separate database"):
+        make_production_settings(database_url=url, files_database_url=url)
+
+
+def test_files_database_url_is_converted_for_asyncpg() -> None:
+    settings = make_production_settings(
+        files_database_url="postgresql://u:p@ep-y.neon.tech/files?sslmode=require"
+    )
+    assert (
+        settings.files_database_url == "postgresql+asyncpg://u:p@ep-y.neon.tech/files?ssl=require"
+    )
+    assert settings.workspace_storage_bytes == 50 * 1024 * 1024

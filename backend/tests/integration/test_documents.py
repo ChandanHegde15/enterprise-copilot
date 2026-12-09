@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from collections.abc import Iterator
@@ -10,7 +11,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
@@ -454,3 +455,36 @@ async def test_unknown_document_status_is_rejected(db_session: AsyncSession) -> 
         await db_session.execute(
             text("UPDATE documents SET status = 'bogus' WHERE id = :id"), {"id": document.id}
         )
+
+
+# ------------------------------------------------------- restart during indexing (M8)
+
+
+async def test_documents_left_ready_are_indexed_again_on_startup(
+    api: TestClient, migrated_database: str, qdrant_url: str, db_engine: AsyncEngine
+) -> None:
+    user = login(api)
+    ws = create_workspace(api, user)
+    doc = upload(api, user, ws).json()
+    # As if the server restarted before the background indexing finished.
+    async with db_engine.begin() as conn:
+        await conn.execute(
+            update(Document).where(Document.id == doc["id"]).values(status=DocumentStatus.READY)
+        )
+    assert api.get(docs_url(ws, f"/{doc['id']}"), headers=user).json()["status"] == "ready"
+
+    settings = make_settings(
+        database_url=migrated_database,
+        qdrant_url=qdrant_url,
+        resume_indexing_on_startup=True,
+        chunk_size_chars=500,
+        chunk_overlap_chars=100,
+    )
+    with TestClient(create_app(settings, embedder=FakeEmbedder())) as restarted:
+        status = "ready"
+        for _ in range(100):
+            status = restarted.get(docs_url(ws, f"/{doc['id']}"), headers=user).json()["status"]
+            if status != "ready":
+                break
+            await asyncio.sleep(0.05)
+    assert status == "indexed"

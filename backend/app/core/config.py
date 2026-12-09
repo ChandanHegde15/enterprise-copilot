@@ -83,13 +83,20 @@ class Settings(BaseSettings):
     session_ttl_hours: int = Field(default=168, ge=1, le=24 * 30)
     session_cookie_samesite: Literal["lax", "strict", "none"] = "lax"
 
-    # Document ingestion. Original files go to a local folder in development (git-ignored);
-    # production switches to S3-compatible storage (Cloudflare R2) in Module 8.
+    # Original uploaded files. "local": a folder (development, git-ignored). "postgres": a
+    # table in a separate database, FILES_DATABASE_URL (production: a second Neon project).
+    storage_backend: Literal["local", "postgres"] = "local"
     storage_dir: str = "data/uploads"
+    files_database_url: str = ""
+    # Total size of uploaded files per workspace (repository files are not stored).
+    workspace_storage_mb: int = Field(default=50, ge=1, le=10_000)
     max_upload_mb: int = Field(default=20, ge=1, le=200)
     max_pdf_pages: int = Field(default=1000, ge=1, le=10_000)
     chunk_size_chars: int = Field(default=1000, ge=200, le=8000)
     chunk_overlap_chars: int = Field(default=150, ge=0, le=2000)
+
+    # On startup, index again the documents a restart interrupted (status still "ready").
+    resume_indexing_on_startup: bool = True
 
     # Vector search (Module 4). Local: docker compose Qdrant. Production: Qdrant Cloud.
     qdrant_url: str = LOCAL_QDRANT_URL
@@ -141,6 +148,11 @@ class Settings(BaseSettings):
     def _normalize_db_url(cls, value: str) -> str:
         return normalize_database_url(value)
 
+    @field_validator("files_database_url")
+    @classmethod
+    def _normalize_files_db_url(cls, value: str) -> str:
+        return normalize_database_url(value) if value.strip() else ""
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def _split_origins(cls, value: object) -> object:
@@ -164,6 +176,12 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _files_database_set(self) -> Settings:
+        if self.storage_backend == "postgres" and not self.files_database_url:
+            raise ValueError("STORAGE_BACKEND=postgres needs FILES_DATABASE_URL")
+        return self
+
+    @model_validator(mode="after")
     def _production_guards(self) -> Settings:
         if self.env is Environment.PRODUCTION:
             if "*" in self.cors_origins:
@@ -178,6 +196,11 @@ class Settings(BaseSettings):
                 raise ValueError("QDRANT_URL must be set explicitly in production")
             if self.llm_enabled and self.llm_base_url == LOCAL_LLM_BASE_URL:
                 raise ValueError("LLM_BASE_URL must be set explicitly in production")
+            # The server's disk is wiped on every deploy: local files would be lost.
+            if self.storage_backend != "postgres":
+                raise ValueError("STORAGE_BACKEND must be postgres in production")
+            if self.files_database_url == self.database_url:
+                raise ValueError("FILES_DATABASE_URL must be a separate database from DATABASE_URL")
         return self
 
     @property
@@ -187,6 +210,10 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def workspace_storage_bytes(self) -> int:
+        return self.workspace_storage_mb * 1024 * 1024
 
     @property
     def dev_login_enabled(self) -> bool:

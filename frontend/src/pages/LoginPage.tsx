@@ -24,6 +24,16 @@ const POINTS = [
   { icon: LockKeyhole, text: 'Each workspace sees only its own documents.' },
 ]
 
+/** Reasons the API puts in /login?error=… after a failed Google sign-in (fixed codes only). */
+const SIGN_IN_ERRORS: Record<string, string> = {
+  cancelled: 'Google sign-in was cancelled. Try again when you are ready.',
+  expired: 'The sign-in took too long or was started in another tab. Please start again.',
+  account_conflict:
+    'This email is already linked to a different Google account. Sign in with that account.',
+  unavailable: 'Sign-in is temporarily unavailable. Please try again in a minute.',
+  failed: 'Google sign-in did not complete. Please try again.',
+}
+
 export function LoginPage() {
   const me = useMe()
   const providers = useProviders()
@@ -31,6 +41,8 @@ export function LoginPage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const next = safeNext(params.get('next'))
+  const signInError = params.get('error')
+  const signInMessage = signInError ? (SIGN_IN_ERRORS[signInError] ?? SIGN_IN_ERRORS.failed) : null
   const [email, setEmail] = useState('')
 
   if (me.data) return <Navigate to={next ?? '/'} replace />
@@ -77,6 +89,11 @@ export function LoginPage() {
           <p className="mt-1 text-sm text-slate-600">Use your work account to continue.</p>
 
           <div className="mt-6 space-y-6">
+            {signInMessage && (
+              <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-800">
+                {signInMessage}
+              </p>
+            )}
             {providers.isPending && <Skeleton className="h-10 w-full" />}
             {providers.isError && (
               <ErrorNotice
