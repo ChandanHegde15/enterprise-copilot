@@ -112,3 +112,19 @@ def test_files_database_url_is_converted_for_asyncpg() -> None:
         settings.files_database_url == "postgresql+asyncpg://u:p@ep-y.neon.tech/files?ssl=require"
     )
     assert settings.workspace_storage_bytes == 50 * 1024 * 1024
+
+
+def test_invalid_settings_error_never_shows_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.config import SettingsError, load_settings
+
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:db-password-123@db.example.com/app")
+    monkeypatch.setenv("QDRANT_API_KEY", "qdrant-key-456")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "google-secret-789")
+    with pytest.raises(SettingsError) as caught:
+        load_settings(_env_file=None)
+    message = str(caught.value)
+    assert "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are required" in message
+    for secret in ("db-password-123", "qdrant-key-456", "google-secret-789"):
+        assert secret not in message
+    assert caught.value.__cause__ is None and caught.value.__suppress_context__

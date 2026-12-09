@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:5432/copilot"
@@ -226,6 +226,24 @@ class Settings(BaseSettings):
         return self.is_production or self.session_cookie_samesite == "none"
 
 
+class SettingsError(RuntimeError):
+    """Invalid configuration. The message names the problems, never the values (secrets)."""
+
+
+def load_settings(**overrides: Any) -> Settings:
+    try:
+        return Settings(**overrides)
+    except ValidationError as exc:
+        # pydantic's own message repeats every input value, including passwords and API
+        # keys; it would end up in the platform's logs. Keep only the field and the reason.
+        problems = []
+        for error in exc.errors(include_input=False, include_url=False):
+            field = ".".join(str(part) for part in error["loc"]).upper()
+            reason = str(error["msg"]).removeprefix("Value error, ")
+            problems.append(f"{field}: {reason}" if field else reason)
+        raise SettingsError("Invalid settings: " + "; ".join(problems)) from None
+
+
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return load_settings()
