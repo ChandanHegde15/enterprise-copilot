@@ -1,0 +1,39 @@
+# Calls the deployed API's /ready every ~10 minutes, so the free Render service
+# doesn't fall asleep (cold starts take about a minute) and the database and vector
+# store are used regularly. /ready checks PostgreSQL and Qdrant, so a failed run
+# here also means the site is down: GitHub sends an e-mail for failed runs.
+#
+# Turned off until the API is deployed: set the repository variable API_URL
+# (Settings -> Secrets and variables -> Actions -> Variables) to the Render URL,
+# e.g. https://enterprise-copilot-api.onrender.com (no trailing slash).
+name: Keep alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    if: vars.API_URL != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Ping /ready
+        env:
+          API_URL: ${{ vars.API_URL }}
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 "$API_URL/ready") || code=000
+            echo "Attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "::error::$API_URL/ready did not answer 200 after 3 attempts"
+          exit 1

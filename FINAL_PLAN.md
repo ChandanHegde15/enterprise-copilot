@@ -67,7 +67,6 @@ flowchart LR
   FE -->|/api/* proxy| BE[FastAPI · Render Docker]
   BE --> PG[(PostgreSQL · Neon)]
   BE --> QD[(Qdrant Cloud)]
-  BE --> OS[(Object storage · R2)]
   BE -->|OpenAI-compatible API| LLM[Qwen3 · vLLM on Modal<br/>local dev: Ollama]
   BE -.->|model down| FB[Extractive fallback]
   BE --> GH[GitHub API]
@@ -86,9 +85,9 @@ flowchart LR
 The pipeline is plain Python. LangGraph is not needed for a single fixed flow.
 
 **Storage split:**
-- **PostgreSQL:** users, sessions, workspaces, sources, documents, chunk text, conversations, messages, citations, feedback.
+- **PostgreSQL:** users, sessions, workspaces, sources, documents, chunk text, conversations, messages, citations, feedback; the original files of uploads live in a second, separate Neon database in production (see §5b).
 - **Qdrant:** vectors plus IDs only, with a mandatory `workspace_id` filter.
-- **Object storage:** original files.
+- **Original files:** a local folder in development; in production a **second free Neon project** used only for files (owner decision 2026-12-09: no card for object storage, nothing that pauses, and the app database keeps its own 0.5 GB). Files from GitHub sources are **not stored**: they are downloaded again from GitHub when needed.
 
 ## 4. Technology stack
 
@@ -101,7 +100,7 @@ The pipeline is plain Python. LangGraph is not needed for a single fixed flow.
 | Vector search | **Qdrant** (dense + BM25 sparse, RRF fusion) | Hybrid search in one store; tenant filters |
 | Embeddings / rerank | `BAAI/bge-small-en-v1.5` + MiniLM cross-encoder via **fastembed (ONNX, CPU)** | Free, no GPU, fits small servers |
 | LLM | **Qwen3** (4B, or 1.7B if resources are tight) via an OpenAI-compatible API: **Ollama** locally, **vLLM on Modal** (free credits) in production | Self-hosted, no third-party AI API, swappable |
-| Storage | S3 API: local folder in dev, **Cloudflare R2** in production | Free |
+| Storage | Original files: local folder in dev, **PostgreSQL (Neon)** in production | Free |
 | Quality | pytest, ruff, GitHub Actions | Automated checks |
 
 ## 5. Modules and checkpoints (one module per day)
@@ -115,7 +114,7 @@ The pipeline is plain Python. LangGraph is not needed for a single fixed flow.
 | 5 | **M5 Grounded answers** | LLM provider (OpenAI-compatible, plus fake and extractive), prompt v1, JSON answer schema, citation checker, insufficient-evidence rule, conversations and messages, feedback | ✅ A question returns a cited answer (Qwen via Ollama) · ✅ checker removes a fabricated citation (test) · ✅ off-topic question → "insufficient evidence" · ✅ model offline → extractive fallback |
 | 6 | **M6 GitHub connector + evaluation** | Public repository ingestion (Markdown/text/code by glob), sync by commit SHA (added/changed/removed), 30-question retrieval evaluation comparing the 4 search modes | ✅ Sync after a new commit picks up exactly the changed files · ✅ a removed file disappears from search · ✅ evaluation report with Recall@5/10 and MRR for the 4 modes; the default mode is chosen from the data |
 | 7–8 | **M7 Frontend** (React + Vite; design in §5a) | Login page, workspace switcher, sources and documents page (upload, GitHub, live status), chat with clickable citations and an evidence panel, conversation history, feedback, members | ✅ The full flow works in the browser: login → upload → ask → citation opens the passage · ✅ no fake buttons · ✅ "insufficient evidence" and fallback states are shown |
-| 9 | **M8 Deployment** (plan in §5b) | Neon, Qdrant Cloud, R2, Render (Docker, models baked into the image), Vercel, Modal vLLM endpoint, Google OAuth production redirect, production smoke test; Office uploads (.docx/.pptx/.xlsx) if time allows | ✅ Public URL works with the laptop off · ✅ smoke test passes (upload → ask → valid citation) · ✅ the app still answers with the fallback when Modal is stopped |
+| 9 | **M8 Deployment** (plan in §5b) | Neon (database and original files), Qdrant Cloud, Render (Docker, models baked into the image), Vercel, Modal vLLM endpoint, Google OAuth production redirect, production smoke test; Office uploads (.docx/.pptx/.xlsx) if time allows | ✅ Public URL works with the laptop off · ✅ smoke test passes (upload → ask → valid citation) · ✅ the app still answers with the fallback when Modal is stopped |
 | 10 | **M9 Hardening + showcase** | Security pass (cross-workspace tests, prompt-injection test documents, secret scan), seeded demo workspace, README with architecture and real evaluation numbers, 2–3 minute demo video | ✅ All tests green · ✅ README numbers come from the saved evaluation run · ✅ demo video recorded |
 
 **Buffer rule:** if a day slips, cut in this order: M6 sync detail → evaluation size → frontend polish. **Never cut the security tests.**
@@ -171,7 +170,7 @@ The pipeline is plain Python. LangGraph is not needed for a single fixed flow.
 | API | **Render** free web service, Docker | 512 MB RAM, about 0.1 CPU. Sleeps after ~15 min idle (cold start ~1 min). No persistent disk |
 | Database | **Neon** Postgres free | `DATABASE_URL` with `sslmode=require` (converted for asyncpg already) |
 | Vectors | **Qdrant Cloud** free cluster (1 GB) | `QDRANT_URL` + `QDRANT_API_KEY`; collection `chunks` created on startup |
-| Original files | **Cloudflare R2** (S3 API) | Needed because Render's disk is wiped on every deploy or restart. R2 asks for a payment method even on the free tier; if that is not possible, use **Supabase Storage** (S3-compatible, no card) through the same code |
+| Original files | **A second Neon project** (Postgres, table `stored_files`), only for uploaded files | Needed because Render's disk is wiped on every deploy or restart. Owner decision 2026-12-09: R2 needs a card and Supabase's free projects pause after a week idle. A separate project gives files their own 0.5 GB, so they can never fill the app database. GitHub files are not stored (re-downloaded from GitHub). Uploads stay capped (`MAX_UPLOAD_MB`) and a per-workspace limit gives a clear 413 |
 | Model | **Qwen3-4B on vLLM, Modal** (monthly free credits) | OpenAI-compatible endpoint protected by an API key; scales to zero; weights cached in a Modal Volume |
 | Sign-in | Google OAuth client | Add the production redirect URI on the **frontend** domain and the frontend origin |
 
@@ -187,10 +186,10 @@ Limits above are from the providers' free plans as known when this plan was writ
 
 | # | Step | Files | Check |
 |---|---|---|---|
-| 1 | **S3 storage** (R2 or Supabase): `S3Storage` implementing the existing `Storage` protocol (put/get/exists/delete) with `boto3` in a worker thread. Settings `STORAGE_BACKEND=local\|s3`, `S3_ENDPOINT_URL`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION=auto`. Production guard: `STORAGE_BACKEND=s3` required | `app/storage/`, `app/core/config.py`, tests with `moto` (dev only) | Unit tests; upload/delete round trip against the real bucket from the laptop |
+| 1 | **Database storage for original files** (owner decisions 2026-12-09): `PostgresStorage` implementing the existing `Storage` protocol (put/get/exists/delete) on a table `stored_files` (`key` primary key, `workspace_id`, `size`, `content bytea`, `created_at`) in a **separate database**: setting `FILES_DATABASE_URL` (second Neon project; its own small engine; the table is created by a tiny migration step of its own at startup, not by the app's Alembic chain). Setting `STORAGE_BACKEND=local\|postgres`; production guard: `postgres` required. Per-workspace total limit `WORKSPACE_STORAGE_MB` (default 50) → 413 with a clear message. **GitHub documents are not stored:** the syncer skips `storage.put`, and Retry (and any re-index) for a repository document downloads the file again from GitHub at the source's synced commit; deleting it doesn't touch storage | `app/storage/`, `app/core/config.py`, `app/connectors/`, `app/ingestion/lifecycle.py`, tests | Unit + integration tests: round trip, delete, limit, another workspace's file is unreadable, GitHub document retry re-downloads (mocked GitHub), nothing stored for GitHub files |
 | 2 | **Production settings and proxy:** uvicorn with `--proxy-headers --forwarded-allow-ips=*` (correct `https` and client IP behind Render). `LLM_TIMEOUT_S≈25` so a cold or stopped model falls back before the proxy gives up. On startup, re-queue documents stuck in `ready` (open item since M5) | `app/main.py`, `app/search/` | Unit tests; config guard tests |
 | 3 | **Dockerfile** (`backend/Dockerfile`, `.dockerignore`): Python 3.12 slim, multi-stage; dependencies first for caching; **fastembed models downloaded at build time** into `/models` (`MODEL_CACHE_DIR=/models`); non-root user; `CMD` runs `alembic upgrade head` then uvicorn on `$PORT`. No local image build (Docker's disk is on C:): Render builds it | `backend/Dockerfile`, `render.yaml` (blueprint, env var names only, values set in the dashboard) | Render build log green; `/health` and `/ready` OK |
-| 4 | **Data services:** Neon project + `alembic upgrade head` (run by the container); Qdrant Cloud cluster; R2 bucket + API token scoped to the bucket | Render env vars | `/ready` shows database and Qdrant ok |
+| 4 | **Data services and staying awake:** Neon project + `alembic upgrade head` (run by the container); Qdrant Cloud cluster. A scheduled GitHub Actions workflow calls `/ready` every ~10 minutes: Render's free service doesn't sleep (one service fits the 750 free hours a month), and Neon and Qdrant see regular use, so the free Qdrant cluster is not suspended for inactivity | Render env vars, `.github/workflows/keepalive.yml` | `/ready` shows database and Qdrant ok; the keep-alive runs green |
 | 5 | **Memory on 512 MB:** `RERANK_ENABLED=false`, `EMBED_BATCH_SIZE=8`, `MODEL_THREADS=1`, one uvicorn worker. Measure memory in Render's metrics during an upload + ask | Render env vars | Peak under ~450 MB; no restart from out-of-memory |
 | 6 | **Modal vLLM endpoint:** `infra/modal/serve_qwen.py`. vLLM's OpenAI server for `Qwen/Qwen3-4B` on one small GPU (L4 class), `--api-key` from a Modal secret, `--max-model-len 8192`, scale to zero after ~5 min, weights in a Modal Volume. API settings: `LLM_BASE_URL=https://<modal-url>/v1`, `LLM_API_KEY`, `LLM_MODEL=Qwen/Qwen3-4B`, `LLM_EXTRA_BODY={"chat_template_kwargs": {"enable_thinking": false}}` | `infra/modal/serve_qwen.py`, README | `curl` to `/v1/models` with the key; one cited answer through the API |
 | 7 | **Vercel frontend:** project root `frontend/`, build `npm run build`, output `dist`; `vercel.json` rewrites; check that uploads up to `MAX_UPLOAD_MB` pass the rewrite (lower the limit if the proxy caps request size) | `frontend/vercel.json` | Site loads; deep link `/w/<id>/sources` loads (no 404) |
@@ -205,12 +204,11 @@ Limits above are from the providers' free plans as known when this plan was writ
 **Security checklist for production:**
 - Secrets only in the Render, Vercel and Modal dashboards; `render.yaml` holds variable names only. Run a secret scan of the repository before going public.
 - `ENV=production`: dev login is off (404), cookies are `Secure`, the existing guards refuse local database/Qdrant/model URLs, `CORS_ORIGINS` has only the Vercel URL.
-- The R2 token is limited to one bucket; the Modal endpoint requires the API key; Qdrant and Neon use their own keys and TLS.
+- Original files are read only through the workspace-checked document routes; the Modal endpoint requires the API key; Qdrant and Neon use their own keys and TLS.
 - Leak tests stay in CI; the smoke test also checks that a second account gets 404 on the first account's workspace.
 
 **What the owner prepares before M8** (accounts, all free; sign in with GitHub where possible):
-- Neon, Qdrant Cloud, Render and Vercel accounts.
-- Cloudflare account with R2 enabled (needs a payment method on file; otherwise a Supabase project for storage).
+- Neon, Qdrant Cloud, Render and Vercel accounts; a **second Neon project** for files (same region and Postgres version).
 - Modal account; install the CLI with `pip install modal` into the backend venv and run `modal setup` (opens the browser).
 - Access to the Google Cloud console project used for sign-in.
 
