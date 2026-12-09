@@ -32,7 +32,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <Tooltip.Provider delayDuration={250}>
         <RouterProvider router={router} />
-        <Toaster position="bottom-right" richColors closeButton />
+        <Toaster position="top-right" richColors closeButton />
       </Tooltip.Provider>
     </QueryClientProvider>
   </StrictMode>,

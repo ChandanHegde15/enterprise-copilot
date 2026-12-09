@@ -1,0 +1,107 @@
+import { screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { delay, http, HttpResponse } from 'msw'
+import { describe, expect, it } from 'vitest'
+
+import { CONV, citation, document, message, NOW, passage, WS } from '../test/fixtures'
+import { API, problem } from '../test/handlers'
+import { renderApp } from '../test/render'
+import { server } from '../test/server'
+
+const question = { ...message(), id: 'm-q', role: 'user' as const, content: 'How much leave?', status: null, claims: [], citations: [] }
+
+function askHandlers() {
+  server.use(
+    http.get(`${API}/workspaces/:ws/documents`, () => HttpResponse.json([document()])),
+    http.post(`${API}/workspaces/:ws/conversations`, () =>
+      HttpResponse.json({ id: CONV, title: 'New conversation', created_at: NOW, updated_at: NOW }, { status: 201 }),
+    ),
+    http.post(`${API}/workspaces/:ws/conversations/:id/messages`, async () => {
+      await delay(150)
+      return HttpResponse.json({ question, answer: message() }, { status: 201 })
+    }),
+    http.get(`${API}/workspaces/:ws/conversations/:id`, () =>
+      HttpResponse.json({ id: CONV, title: 'How much leave?', created_at: NOW, updated_at: NOW, messages: [question, message()] }),
+    ),
+    http.get(`${API}/workspaces/:ws/documents/:doc/chunks/:chunk`, () => HttpResponse.json(passage)),
+  )
+}
+
+describe('ChatPage', () => {
+  it('asks, shows the question at once, then the answer; a citation opens the passage', async () => {
+    const user = userEvent.setup()
+    askHandlers()
+    const { router } = renderApp(`/w/${WS}/chat`)
+
+    const box = await screen.findByLabelText('Your question')
+    await user.type(box, 'How much leave?{Enter}')
+    // Optimistic question and progress indicator while the answer is generated.
+    expect(screen.getByTestId('question')).toHaveTextContent('How much leave?')
+    expect(screen.getByText('Searching your documents…')).toBeInTheDocument()
+
+    const answer = await screen.findByTestId('answer')
+    expect(answer).toHaveAttribute('data-status', 'answered')
+    expect(router.state.location.pathname).toBe(`/w/${WS}/chat/${CONV}`)
+
+    await user.click(within(answer).getByRole('button', { name: /^Source 1:/ }))
+    const panel = await screen.findByTestId('evidence-panel')
+    const cited = await within(panel).findByTestId('cited-passage')
+    expect(cited.querySelector('mark')).toHaveTextContent('Twenty-five days of paid leave')
+    expect(panel).toHaveTextContent('Welcome to the handbook.') // passage before
+    expect(panel).toHaveTextContent('Travel is booked in the portal.') // passage after
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByTestId('evidence-panel')).not.toBeInTheDocument()
+  })
+
+  it('Shift+Enter adds a line instead of sending', async () => {
+    const user = userEvent.setup()
+    askHandlers()
+    renderApp(`/w/${WS}/chat`)
+    const box = await screen.findByLabelText('Your question')
+    await user.type(box, 'line one{Shift>}{Enter}{/Shift}line two')
+    expect(box).toHaveValue('line one\nline two')
+    expect(screen.queryByTestId('question')).not.toBeInTheDocument()
+  })
+
+  it('keeps the question and offers a retry when asking fails', async () => {
+    const user = userEvent.setup()
+    askHandlers()
+    server.use(
+      http.post(`${API}/workspaces/:ws/conversations/:id/messages`, () =>
+        problem(503, 'Search is temporarily unavailable.'),
+      ),
+    )
+    renderApp(`/w/${WS}/chat`)
+    await user.type(await screen.findByLabelText('Your question'), 'How much leave?{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Search is temporarily unavailable.')
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+  })
+
+  it('says when a cited document has been deleted, showing the saved quote', async () => {
+    const user = userEvent.setup()
+    const deleted = { ...citation, chunk_id: null, document_id: null }
+    server.use(
+      http.get(`${API}/workspaces/:ws/conversations/:id`, () =>
+        HttpResponse.json({
+          id: CONV,
+          title: 'How much leave?',
+          created_at: NOW,
+          updated_at: NOW,
+          messages: [question, message({ citations: [deleted] })],
+        }),
+      ),
+    )
+    renderApp(`/w/${WS}/chat/${CONV}`)
+    await user.click(await screen.findByRole('button', { name: /^Source 1:/ }))
+    const panel = await screen.findByTestId('evidence-panel')
+    expect(panel).toHaveTextContent('has been deleted')
+    expect(panel).toHaveTextContent('“twenty-five days of paid leave”')
+  })
+
+  it('points to the sources page when nothing is indexed yet', async () => {
+    renderApp(`/w/${WS}/chat`)
+    expect(await screen.findByText(/No indexed documents yet/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Add some first' })).toHaveAttribute('href', `/w/${WS}/sources`)
+  })
+})

@@ -4,7 +4,12 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import { setSignedOutOnPurpose } from '../auth/next'
 import {
   api,
+  type AskResponse,
+  type Conversation,
+  type ConversationDetail,
   type DocumentInfo,
+  type Feedback,
+  type Passage,
   type Member,
   type Providers,
   type Source,
@@ -24,6 +29,10 @@ export const keys = {
   members: (ws: string) => ['workspaces', ws, 'members'] as const,
   documents: (ws: string) => ['workspaces', ws, 'documents'] as const,
   sources: (ws: string) => ['workspaces', ws, 'sources'] as const,
+  conversations: (ws: string) => ['workspaces', ws, 'conversations'] as const,
+  conversation: (ws: string, id: string) => ['workspaces', ws, 'conversations', id] as const,
+  passage: (ws: string, doc: string, chunk: string) =>
+    ['workspaces', ws, 'passages', doc, chunk] as const,
 }
 
 // ------------------------------------------------------------------------------------ auth
@@ -100,6 +109,17 @@ export function useMembers(workspaceId: string) {
   return useQuery({
     queryKey: keys.members(workspaceId),
     queryFn: ({ signal }) => api<Member[]>(`/workspaces/${workspaceId}/members`, { signal }),
+  })
+}
+
+export function useAddMember(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (email: string) =>
+      api<Member>(`/workspaces/${workspaceId}/members`, { method: 'POST', body: { email } }),
+    onSuccess: (member) => {
+      client.setQueryData<Member[]>(keys.members(workspaceId), (old) => [...(old ?? []), member])
+    },
   })
 }
 
@@ -218,5 +238,134 @@ export function useDeleteSource(workspaceId: string) {
       )
       void client.invalidateQueries({ queryKey: keys.documents(workspaceId) })
     },
+  })
+}
+
+// --------------------------------------------------------------------------- conversations
+
+export function useConversations(workspaceId: string) {
+  return useQuery({
+    queryKey: keys.conversations(workspaceId),
+    queryFn: ({ signal }) =>
+      api<Conversation[]>(`/workspaces/${workspaceId}/conversations`, { signal }),
+  })
+}
+
+export function useConversation(workspaceId: string, conversationId: string | undefined) {
+  return useQuery({
+    queryKey: keys.conversation(workspaceId, conversationId ?? 'none'),
+    queryFn: ({ signal }) =>
+      api<ConversationDetail>(`/workspaces/${workspaceId}/conversations/${conversationId}`, {
+        signal,
+      }),
+    enabled: conversationId !== undefined,
+  })
+}
+
+export function useDeleteConversation(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<void>(`/workspaces/${workspaceId}/conversations/${id}`, { method: 'DELETE' }),
+    onSuccess: (_, id) => {
+      client.setQueryData<Conversation[]>(keys.conversations(workspaceId), (old) =>
+        old?.filter((c) => c.id !== id),
+      )
+      client.removeQueries({ queryKey: keys.conversation(workspaceId, id) })
+    },
+  })
+}
+
+/**
+ * Ask a question. Without a conversation, one is created first (its title comes from the
+ * question). On success the conversation's cache gets the question and the answer.
+ */
+export function useAsk(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: async ({
+      conversationId,
+      question,
+    }: {
+      conversationId: string | undefined
+      question: string
+    }): Promise<AskResponse & { conversationId: string }> => {
+      const id =
+        conversationId ??
+        (await api<Conversation>(`/workspaces/${workspaceId}/conversations`, {
+          method: 'POST',
+          body: {},
+        })).id
+      const result = await api<AskResponse>(
+        `/workspaces/${workspaceId}/conversations/${id}/messages`,
+        { method: 'POST', body: { question } },
+      )
+      return { ...result, conversationId: id }
+    },
+    onSuccess: ({ conversationId, question, answer }) => {
+      const key = keys.conversation(workspaceId, conversationId)
+      const cached = client.getQueryData<ConversationDetail>(key)
+      // Show the new messages at once (also for a conversation created just now); the
+      // refetch below then brings the server's version (title, order).
+      client.setQueryData<ConversationDetail>(key, {
+        id: conversationId,
+        title: cached?.title ?? question.content.slice(0, 80),
+        created_at: cached?.created_at ?? question.created_at,
+        updated_at: answer.created_at,
+        messages: [...(cached?.messages ?? []), question, answer],
+      })
+      // New title and order in the history list.
+      void client.invalidateQueries({ queryKey: keys.conversations(workspaceId), exact: true })
+      void client.invalidateQueries({ queryKey: key })
+    },
+  })
+}
+
+export function useFeedback(workspaceId: string, conversationId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      messageId,
+      rating,
+      comment,
+    }: {
+      messageId: string
+      rating: 1 | -1
+      comment?: string | null
+    }) =>
+      api<Feedback>(`/workspaces/${workspaceId}/messages/${messageId}/feedback`, {
+        method: 'POST',
+        body: { rating, comment: comment ?? null },
+      }),
+    onSuccess: (feedback) => {
+      client.setQueryData<ConversationDetail>(
+        keys.conversation(workspaceId, conversationId),
+        (old) =>
+          old && {
+            ...old,
+            messages: old.messages.map((m) =>
+              m.id === feedback.message_id ? { ...m, feedback: feedback.rating } : m,
+            ),
+          },
+      )
+    },
+  })
+}
+
+/** A cited passage with its neighbours, for the evidence panel. */
+export function usePassage(
+  workspaceId: string,
+  documentId: string | null | undefined,
+  chunkId: string | null | undefined,
+) {
+  return useQuery({
+    queryKey: keys.passage(workspaceId, documentId ?? '-', chunkId ?? '-'),
+    queryFn: ({ signal }) =>
+      api<Passage>(`/workspaces/${workspaceId}/documents/${documentId}/chunks/${chunkId}`, {
+        signal,
+        query: { context: 1 },
+      }),
+    enabled: Boolean(documentId && chunkId),
+    staleTime: 5 * 60_000,
   })
 }

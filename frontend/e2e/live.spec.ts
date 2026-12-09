@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test'
+
+import { HANDBOOK, ask, createWorkspace, devLogin, uniqueEmail, uploadAndWaitIndexed } from './helpers.ts'
+
+test('login → upload → ask → citation opens the passage', async ({ page }) => {
+  await devLogin(page, uniqueEmail('e2e.live'))
+  await createWorkspace(page, 'E2E handbook')
+  await uploadAndWaitIndexed(page, 'handbook.md', HANDBOOK)
+
+  await page.getByRole('link', { name: 'Ask' }).click()
+  await expect(page.getByRole('heading', { name: 'Ask your documents' })).toBeVisible()
+  // "/" focuses the question box.
+  await page.keyboard.press('/')
+  await expect(page.getByLabel('Your question')).toBeFocused()
+
+  const answer = await ask(page, 'How many days of paid annual leave does an employee get?')
+  await expect(answer).toHaveAttribute('data-status', 'answered')
+  await expect(answer).toContainText(/twenty-five|25/i)
+
+  // A citation chip opens the evidence panel with the quote highlighted.
+  const chip = answer.getByRole('button', { name: /^Source 1:/ }).first()
+  await chip.hover()
+  await expect(page.getByRole('tooltip')).toContainText('handbook.md')
+  await chip.click()
+  const panel = page.getByTestId('evidence-panel')
+  await expect(panel).toBeVisible()
+  await expect(panel).toContainText('handbook.md')
+  await expect(panel.getByTestId('cited-passage')).toContainText('twenty-five days of paid annual leave')
+  await expect(panel.locator('mark').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+
+  // Feedback and details.
+  await answer.getByRole('button', { name: 'Helpful', exact: true }).click()
+  await expect(answer.getByRole('button', { name: 'Helpful', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await answer.getByRole('button', { name: 'Details' }).click()
+  await expect(answer).toContainText('hybrid')
+
+  // The conversation is in the history, under its own URL, and survives a reload.
+  await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/)
+  await page.reload()
+  await expect(page.getByTestId('answer')).toHaveCount(1)
+  await expect(page.getByRole('navigation', { name: 'Conversations' })).toContainText('How many days')
+
+  // A question the documents do not cover → insufficient evidence, not an answer.
+  const offTopic = await ask(page, 'What is the boiling point of mercury in kelvin?')
+  await expect(offTopic).toHaveAttribute('data-status', 'insufficient_evidence')
+  await expect(offTopic).toContainText('Not enough evidence to answer')
+
+  // Delete the conversation.
+  const item = page.getByRole('navigation', { name: 'Conversations' }).getByRole('listitem').first()
+  await item.hover()
+  await item.getByRole('button', { name: /Delete conversation/ }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
+  await expect(page).toHaveURL(/\/chat$/)
+  await expect(page.getByText('Your questions will appear here')).toBeVisible()
+})
+
+test('owner adds a member; the member cannot add others', async ({ page, browser }) => {
+  const memberEmail = uniqueEmail('e2e.member')
+  const memberContext = await browser.newContext({ baseURL: 'http://127.0.0.1:5173' })
+  const memberPage = await memberContext.newPage()
+  await devLogin(memberPage, memberEmail) // must have signed in once
+
+  await devLogin(page, uniqueEmail('e2e.owner'))
+  const workspaceId = await createWorkspace(page, 'E2E team')
+  await page.getByRole('link', { name: 'Members' }).click()
+
+  // Someone who never signed in: the server's message is shown.
+  await page.getByLabel('Add a member by email').fill(uniqueEmail('e2e.nobody'))
+  await page.getByRole('button', { name: 'Add member' }).click()
+  await expect(page.getByText('No user with this email has signed in yet')).toBeVisible()
+
+  await page.getByLabel('Add a member by email').fill(memberEmail)
+  await page.getByRole('button', { name: 'Add member' }).click()
+  await expect(page.getByTestId('member-row')).toHaveCount(2)
+
+  await memberPage.goto(`/w/${workspaceId}/members`)
+  await expect(memberPage.getByText('Only the workspace owner')).toBeVisible()
+  await expect(memberPage.getByRole('button', { name: 'Add member' })).toHaveCount(0)
+  await memberContext.close()
+})

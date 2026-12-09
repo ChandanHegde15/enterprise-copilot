@@ -20,6 +20,14 @@ export type Passage = Schemas['PassageOut']
 export type Source = Schemas['SourceOut']
 export type SourceCreate = Schemas['SourceCreate']
 export type SourceUpdate = Schemas['SourceUpdate']
+export type Conversation = Schemas['ConversationOut']
+export type ConversationDetail = Schemas['ConversationDetail']
+export type Message = Schemas['MessageOut']
+export type Citation = Schemas['CitationOut']
+export type Claim = Schemas['ClaimOut']
+export type AnswerStatus = Schemas['AnswerStatus']
+export type AskResponse = Schemas['AskResponse']
+export type Feedback = Schemas['FeedbackOut']
 
 /** What a sync stores in `source.last_sync` (see backend `app/connectors/sync.py`). */
 export interface SyncSummary {

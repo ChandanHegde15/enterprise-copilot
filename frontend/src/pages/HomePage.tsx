@@ -1,4 +1,5 @@
 import { FolderPlus } from 'lucide-react'
+import { useState } from 'react'
 import { Navigate } from 'react-router'
 
 import { useLogout, useMe, useWorkspaces } from '../api/hooks'
@@ -12,6 +13,8 @@ export function HomePage() {
   const workspaces = useWorkspaces()
   const me = useMe()
   const logout = useLogout()
+  // Once the user creates a workspace here, the form opens it; don't redirect elsewhere.
+  const [created, setCreated] = useState(false)
 
   if (workspaces.isPending) {
     return (
@@ -28,9 +31,9 @@ export function HomePage() {
     )
   }
   const list = workspaces.data
-  if (list.length > 0) {
+  if (list.length > 0 && !created) {
     const remembered = list.find((w) => w.id === lastWorkspace())
-    return <Navigate to={`/w/${(remembered ?? list[0]).id}/sources`} replace />
+    return <Navigate to={`/w/${(remembered ?? list[0]).id}`} replace />
   }
 
   return (
@@ -57,7 +60,7 @@ export function HomePage() {
               </p>
             </div>
           </div>
-          <CreateWorkspaceForm />
+          <CreateWorkspaceForm onDone={() => setCreated(true)} />
         </div>
       </main>
     </div>

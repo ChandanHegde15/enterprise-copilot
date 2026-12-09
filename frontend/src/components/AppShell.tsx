@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, FileText, LogOut, Plus } from 'lucide-react'
+import { Check, ChevronsUpDown, FileText, LogOut, MessagesSquare, Plus, Users } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router'
@@ -13,7 +13,11 @@ import { Logo } from './Logo'
 import { Dialog, ErrorNotice, Skeleton } from './ui'
 import type { WorkspaceContext } from './workspace'
 
-const NAV = [{ to: 'sources', label: 'Sources & documents', icon: FileText }]
+const NAV = [
+  { to: 'chat', label: 'Ask', icon: MessagesSquare },
+  { to: 'sources', label: 'Sources & documents', icon: FileText },
+  { to: 'members', label: 'Members', icon: Users },
+]
 
 function WorkspaceSwitcher({
   current,
@@ -55,7 +59,7 @@ function WorkspaceSwitcher({
           {workspaces.map((w) => (
             <DropdownMenu.Item
               key={w.id}
-              onSelect={() => navigate(`/w/${w.id}/sources`)}
+              onSelect={() => navigate(`/w/${w.id}`)}
               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-slate-100"
             >
               <span className="min-w-0 flex-1 truncate">{w.name}</span>

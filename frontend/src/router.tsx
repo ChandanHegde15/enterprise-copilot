@@ -1,13 +1,13 @@
-import { createBrowserRouter, Navigate } from 'react-router'
+import { createBrowserRouter, Navigate, type RouteObject } from 'react-router'
 
 import { RequireAuth } from './auth/RequireAuth'
 import { AppShell } from './components/AppShell'
 import { HomePage } from './pages/HomePage'
 import { LoginPage } from './pages/LoginPage'
 import { NotFoundPage } from './pages/NotFoundPage'
-import { SourcesPage } from './pages/SourcesPage'
 
-export const router = createBrowserRouter([
+/** The app's routes (tests render them in a memory router). */
+export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
   {
     element: <RequireAuth />,
@@ -17,11 +17,16 @@ export const router = createBrowserRouter([
         path: '/w/:workspaceId',
         element: <AppShell />,
         children: [
-          { index: true, element: <Navigate to="sources" replace /> },
-          { path: 'sources', element: <SourcesPage /> },
+          { index: true, element: <Navigate to="chat" replace /> },
+          // Pages load on demand: the login page doesn't download the chat.
+          { path: 'chat/:conversationId?', lazy: async () => ({ Component: (await import('./pages/ChatPage')).ChatPage }) },
+          { path: 'sources', lazy: async () => ({ Component: (await import('./pages/SourcesPage')).SourcesPage }) },
+          { path: 'members', lazy: async () => ({ Component: (await import('./pages/MembersPage')).MembersPage }) },
         ],
       },
     ],
   },
   { path: '*', element: <NotFoundPage /> },
-])
+]
+
+export const router = createBrowserRouter(routes)

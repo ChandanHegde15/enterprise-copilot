@@ -2,6 +2,8 @@
 
 An AI assistant that answers questions from a company's own documents, with verifiable citations, strict workspace isolation, and a self-hosted open model (no third-party AI APIs).
 
+![Answer with a citation open in the evidence panel](docs/screenshots/chat-evidence.png)
+
 > Status: **in development**. See [FINAL_PLAN.md](FINAL_PLAN.md) for scope and the module plan.
 
 ## What works so far
@@ -14,12 +16,17 @@ An AI assistant that answers questions from a company's own documents, with veri
 | M4 Indexing + hybrid search | Background indexing into Qdrant (dense `bge-small-en-v1.5` embeddings + BM25 keywords, CPU-only via fastembed), status `ready` → `indexed`/`failed` with retry, `/search` in four modes (dense, BM25, hybrid with RRF fusion, hybrid + cross-encoder rerank), every result with its document, page and heading, two layers of workspace isolation, delete removes the vectors |
 | M5 Grounded answers | Questions answered by a self-hosted Qwen3 model (OpenAI-compatible API: Ollama locally) as short claims, each with a passage ID and a word-for-word quote; a citation checker in code removes any citation whose passage or quote is not real; "insufficient evidence" when the documents do not cover the question; an extractive fallback (best passages, quoted and cited) when the model is down; conversations, messages with an audit trail (model, prompt version, search mode, latency, evidence), thumbs up/down feedback |
 | M6 GitHub connector + evaluation | Public GitHub repositories as sources (Markdown, text and code files chosen by globs), manual sync by commit: only files whose git blob SHA changed are downloaded and re-indexed, removed files leave search, a source can be pinned to a branch, tag or commit; deleting a source purges its documents, vectors and files. A 30-question retrieval evaluation of the four search modes on the httpx docs ([report](backend/eval/REPORT.md)) |
+| M7 Frontend | React + Vite single-page app: Google or dev sign-in, workspace switcher, sources and documents (drag-and-drop upload with progress, live indexing status, GitHub repositories with a sync diff, retry, delete), chat (the question shows at once, progress while answering, `[n]` citation chips with the quote on hover, an evidence panel with the passage, its neighbours and the quote highlighted, clear "insufficient evidence" and "model offline" states, feedback, details, history), members. API types are generated from the backend's OpenAPI schema |
 
-Next: the frontend (M7).
+Next: deployment (M8).
+
+| Sources and documents | "Insufficient evidence" instead of a guess |
+|---|---|
+| ![Sources page](docs/screenshots/sources.png) | ![Insufficient evidence](docs/screenshots/chat-insufficient.png) |
 
 ## Run locally (Windows / macOS / Linux)
 
-Requirements: Python 3.12, Docker Desktop.
+Requirements: Python 3.12, Node.js 24, Docker Desktop. For generated answers: [Ollama](https://ollama.com) with `qwen3:4b` (without it, answers fall back to quoted passages).
 
 ```bash
 # 1. Start PostgreSQL and Qdrant
@@ -37,7 +44,14 @@ alembic upgrade head
 
 # 4. Run the API  →  http://127.0.0.1:8000/docs
 uvicorn app.main:create_app --factory --reload
+
+# 5. In a second terminal: the web app  →  http://127.0.0.1:5173
+cd frontend
+npm install
+npm run dev
 ```
+
+The web app talks only to its own origin: Vite forwards `/api` to the API on port 8000 (in production a Vercel rewrite does the same), so the session cookie stays first-party.
 
 The search models (~150 MB) download on first use into `.cache/models` at the repository root (`MODEL_CACHE_DIR` changes this).
 
@@ -46,8 +60,8 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 ## Sign in
 
 - **Google:** create an OAuth client (Google Cloud Console → Google Auth Platform → Clients, type "Web application") with the redirect URI `http://127.0.0.1:8000/api/v1/auth/google/callback`, and put its ID and secret in `backend/.env`. While the app is in "Testing", only the Gmail addresses listed as test users can sign in.
-- Then open http://127.0.0.1:8000/api/v1/auth/google/login (use `127.0.0.1`, not `localhost`, so the cookie matches). You land on `/api/v1/auth/me`.
-- **Dev login** (local and tests only, disabled in production): `POST /api/v1/auth/dev-login` with `{"email": "you@example.com"}`.
+- Open http://127.0.0.1:5173 (use `127.0.0.1`, not `localhost`, so the cookie matches) and choose **Continue with Google**. After sign-in you return to the page you asked for (`POST_LOGIN_REDIRECT_URL` points at the web app).
+- **Dev login** (local and tests only, disabled in production): the login page shows a password-less form, backed by `POST /api/v1/auth/dev-login` with `{"email": "you@example.com"}`. The page only offers the sign-in methods the server has (`GET /api/v1/auth/providers`).
 
 ## API (so far)
 
@@ -129,7 +143,16 @@ cd backend
 pytest -q                     # unit + integration tests (skip if Postgres/Qdrant are not running; no model needed)
 pytest -q -m "not integration"   # unit tests only, nothing needs to be running
 ruff check . && ruff format --check .
+
+cd ../frontend
+npm run lint && npm run typecheck
+npm test                      # Vitest + Testing Library, API mocked with MSW
+npm run e2e                   # Playwright in the installed Chrome, against the real API (needs Postgres, Qdrant, Ollama)
 ```
+
+The end-to-end tests run the full flow (sign in → upload → indexed → ask → citation opens the passage), an off-topic question ("insufficient evidence"), the fallback with the model turned off (a second API on port 8001 with `LLM_ENABLED=false`), conversation history, and members. They start the servers they need or reuse running ones. CI runs everything except the end-to-end tests, which need the models.
+
+After changing the API, regenerate the frontend types: `python -m app.export_openapi ../frontend/openapi.json` (in `backend/`), then `npm run gen:api` (in `frontend/`). CI fails if either is out of date.
 
 ## Project layout
 
@@ -148,4 +171,8 @@ ruff check . && ruff format --check .
 | `backend/eval` | Retrieval evaluation: questions, script, report and results |
 | `backend/app/answers` | Model client (OpenAI-compatible), prompt v1 and answer schema, citation checker, extractive fallback, answer pipeline |
 | `backend/tests` | Unit tests; `tests/integration` needs PostgreSQL and Qdrant |
+| `frontend/src/api` | Fetch client (problem+json errors), generated API types, TanStack Query hooks |
+| `frontend/src/pages` | Login, home, chat, sources and documents, members |
+| `frontend/src/components` | App shell, chat (answers, citation chips, evidence panel), sources (upload, documents, repositories), shared UI |
+| `frontend/e2e` | Playwright end-to-end tests |
 | `infra/` | Local service configuration |
