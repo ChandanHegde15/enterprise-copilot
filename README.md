@@ -12,13 +12,14 @@ An AI assistant that answers questions from a company's own documents, with veri
 |---|---|
 | M1 Backend foundation | FastAPI app, settings from env, JSON logs with request IDs, RFC 9457 error responses, `/health` and `/ready`, PostgreSQL schema with Alembic migrations, CI |
 | M2 Login + workspaces | Google Sign-In (OIDC with PKCE), server-side sessions in an httpOnly cookie, workspaces with owner/member roles, add members by email, cross-workspace isolation (outsiders get 404) |
-| M3 Document ingestion | Upload PDF, Markdown and text files (type, content and size checks), original files stored, text extracted with page numbers and headings, overlapping chunks, duplicate detection by content hash, delete removes rows and the stored file |
+| M3 Document ingestion | Upload PDF, Word, PowerPoint, Excel, Markdown and text files (type, content and size checks), original files stored, text extracted with page numbers and headings, overlapping chunks, duplicate detection by content hash, delete removes rows and the stored file |
 | M4 Indexing + hybrid search | Background indexing into Qdrant (dense `bge-small-en-v1.5` embeddings + BM25 keywords, CPU-only via fastembed), status `ready` → `indexed`/`failed` with retry, `/search` in four modes (dense, BM25, hybrid with RRF fusion, hybrid + cross-encoder rerank), every result with its document, page and heading, two layers of workspace isolation, delete removes the vectors |
 | M5 Grounded answers | Questions answered by a self-hosted Qwen3 model (OpenAI-compatible API: Ollama locally) as short claims, each with a passage ID and a word-for-word quote; a citation checker in code removes any citation whose passage or quote is not real; "insufficient evidence" when the documents do not cover the question; an extractive fallback (best passages, quoted and cited) when the model is down; conversations, messages with an audit trail (model, prompt version, search mode, latency, evidence), thumbs up/down feedback |
 | M6 GitHub connector + evaluation | Public GitHub repositories as sources (Markdown, text and code files chosen by globs), manual sync by commit: only files whose git blob SHA changed are downloaded and re-indexed, removed files leave search, a source can be pinned to a branch, tag or commit; deleting a source purges its documents, vectors and files. A 30-question retrieval evaluation of the four search modes on the httpx docs ([report](backend/eval/REPORT.md)) |
 | M7 Frontend | React + Vite single-page app: Google or dev sign-in, workspace switcher, sources and documents (drag-and-drop upload with progress, live indexing status, GitHub repositories with a sync diff, retry, delete), chat (the question shows at once, progress while answering, `[n]` citation chips with the quote on hover, an evidence panel with the passage, its neighbours and the quote highlighted, clear "insufficient evidence" and "model offline" states, feedback, details, history), members. API types are generated from the backend's OpenAPI schema |
+| M8 Deployment (in progress) | Public site on Vercel, API on Render (Docker image with the search models built in), Neon PostgreSQL, Qdrant Cloud; uploaded files kept in a second, separate database with a per-workspace limit; Google sign-in on the public URL; a production smoke test; Word (.docx), PowerPoint (.pptx, one section per slide) and Excel (.xlsx, rows as "Column: value") uploads with zip-bomb and legacy-format checks |
 
-Next: deployment (M8).
+Live demo: **https://enterprise-copilotai.vercel.app** (sign in with Google). To stay at $0 with no card, the public site answers with quoted, cited passages (the extractive fallback) instead of a hosted model; generated answers from Qwen3 run locally with Ollama. See [Deployment](#deployment).
 
 | Sources and documents | "Insufficient evidence" instead of a guess |
 |---|---|
@@ -136,6 +137,41 @@ Local model: `ollama pull qwen3:4b` (2.5 GB; fits a 4 GB GPU) and keep the defau
 
 Interactive docs: http://127.0.0.1:8000/docs (local only).
 
+## Deployment
+
+Everything runs on free plans ($0 a month). The browser talks to one origin; Vercel forwards `/api/*` to the API, so the session cookie is first-party.
+
+| Piece | Service | Notes |
+|---|---|---|
+| Web app | Vercel | Static Vite build; `frontend/vercel.json` forwards `/api/*` to Render and serves `index.html` for app routes |
+| API | Render, Docker (`backend/Dockerfile`, blueprint `render.yaml`) | 512 MB RAM: one worker, reranker off, small embedding batches. Runs `alembic upgrade head`, then uvicorn behind Render's proxy |
+| Database | Neon PostgreSQL | Users, workspaces, documents, chunks, conversations |
+| Uploaded files | A second Neon project | Table `stored_files`; Render's disk is wiped on every deploy. 50 MB per workspace. Repository files are not stored (GitHub keeps them) |
+| Vectors | Qdrant Cloud | One collection, filtered by workspace |
+| Model | None in the free deployment (`LLM_ENABLED=false`) | Answers are quoted, cited passages. Every free GPU host checked needs a card (Modal) or a paid plan; `infra/modal/serve_qwen.py` serves Qwen3-4B on vLLM for anyone who can add one |
+| Keep-alive | GitHub Actions (`.github/workflows/keepalive.yml`) | Calls `/ready` every 10 minutes so the free services stay awake |
+
+**Deploy your own:**
+1. Create the free accounts: Neon (two projects: app data and files), Qdrant Cloud, Render, Vercel, a Google OAuth client.
+2. Render → New → **Blueprint** → this repository. Fill in the values `render.yaml` leaves empty (`DATABASE_URL`, `FILES_DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`) in the dashboard. Use Neon's direct (not pooled) connection strings.
+3. Vercel → import the repository with root directory `frontend`. Point the `/api` rewrite in `frontend/vercel.json` at your Render URL.
+4. With the Vercel URL, set `GOOGLE_REDIRECT_URI` (`https://<app>.vercel.app/api/v1/auth/google/callback`), `POST_LOGIN_REDIRECT_URL` and `CORS_ORIGINS` on Render, and add the same origin and redirect URI to the Google OAuth client.
+5. Set the repository variable `API_URL` to the Render URL for the keep-alive.
+6. Check it: `/ready` on the Render URL, then the smoke test (below).
+
+**Production safeguards.** With `ENV=production` the API refuses to start with local database, Qdrant or model URLs, with local file storage, or with the files database equal to the app database. Dev login answers 404, cookies are `Secure`, the interactive API docs are off. Configuration errors name the setting, never its value.
+
+**Smoke test** (upload → indexed → ask → every citation's quote is in its passage; a second account gets 404). Run it on your machine with the session cookie of a signed-in browser (`ec_session`), kept in your shell only:
+
+```powershell
+cd backend
+$env:SMOKE_SESSION = '<ec_session cookie>'
+$env:SMOKE_SESSION_2 = '<cookie of a second account>'   # optional isolation check
+python -m scripts.smoke https://<app>.vercel.app --expect fallback   # or --expect answered with the model on
+```
+
+**Limits of the free setup.** The first request after the API has slept takes about a minute (the keep-alive avoids this). Uploads are capped at 4 MB because they pass through Vercel's proxy. With a hosted model (Modal, card required) the first question after an idle period waits 1–2 minutes for it to start; until then answers fall back to quoted passages.
+
 ## Tests
 
 ```bash
@@ -164,8 +200,8 @@ After changing the API, regenerate the frontend types: `python -m app.export_ope
 | `backend/app/api` | HTTP routes |
 | `backend/app/auth` | Google Sign-In, sessions, the current-user dependency |
 | `backend/app/workspaces` | Workspace access control, reused by every workspace-scoped endpoint |
-| `backend/app/ingestion` | File checks, text extraction (PDF pages, Markdown headings) and chunking |
-| `backend/app/storage` | Storage for original files (a local folder in development) |
+| `backend/app/ingestion` | File checks, text extraction (PDF pages, Markdown headings, Word/PowerPoint/Excel) and chunking |
+| `backend/app/storage` | Storage for original files (a local folder in development, a separate PostgreSQL database in production) |
 | `backend/app/search` | Models (embeddings, BM25, reranker), the Qdrant store, background indexing, search modes |
 | `backend/app/connectors` | GitHub client (commit, tree, raw downloads) and the source sync (diff by blob SHA) |
 | `backend/eval` | Retrieval evaluation: questions, script, report and results |
@@ -175,4 +211,8 @@ After changing the API, regenerate the frontend types: `python -m app.export_ope
 | `frontend/src/pages` | Login, home, chat, sources and documents, members |
 | `frontend/src/components` | App shell, chat (answers, citation chips, evidence panel), sources (upload, documents, repositories), shared UI |
 | `frontend/e2e` | Playwright end-to-end tests |
-| `infra/` | Local service configuration |
+| `backend/scripts` | Production smoke test |
+| `backend/Dockerfile`, `render.yaml` | API image and Render blueprint |
+| `frontend/vercel.json` | Vercel build and `/api` rewrite |
+| `infra/postgres` | Local database setup (test database) |
+| `infra/modal` | Qwen3 on vLLM for Modal |

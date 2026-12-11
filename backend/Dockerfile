@@ -28,6 +28,7 @@ ENV PYTHONUNBUFFERED=1 \
     ENV=production \
     MODEL_CACHE_DIR=/models \
     HF_HUB_OFFLINE=1 \
+    MALLOC_ARENA_MAX=2 \
     PORT=8000
 RUN useradd --create-home --uid 10001 app
 WORKDIR /srv
@@ -37,6 +38,7 @@ COPY alembic.ini ./
 COPY app ./app
 USER app
 EXPOSE 8000
+# MALLOC_ARENA_MAX=2: fewer glibc memory arenas for the embedding threads (lower RSS on 512 MB).
 # Migrations first (a failure stops the deploy), then one worker: the server has 512 MB.
 # --proxy-headers: Render's proxy terminates HTTPS, so the request scheme and client IP
 # come from X-Forwarded-* headers.

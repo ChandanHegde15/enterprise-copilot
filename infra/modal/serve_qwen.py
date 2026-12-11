@@ -1,5 +1,9 @@
 """Qwen3-4B behind vLLM's OpenAI-compatible server on Modal (FINAL_PLAN.md §5b step 6).
 
+Optional: Modal requires a payment method for every GPU type (checked 2026-12-11), so the free
+deployment runs without a model (LLM_ENABLED=false: answers are quoted passages). With a card,
+Modal's monthly free credits cover light use.
+
 One L4 GPU, scales to zero when idle, weights cached in a Modal Volume, every request needs
 the API key from the Modal secret ``enterprise-copilot-llm`` (key ``VLLM_API_KEY``).
 

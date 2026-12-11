@@ -3,6 +3,7 @@ import {
   ChevronDown,
   FileQuestion,
   MessageSquareText,
+  Quote,
   ThumbsDown,
   ThumbsUp,
   WifiOff,
@@ -276,6 +277,12 @@ export function AnswerView({
         </Notice>
       ) : message.status === 'fallback' ? (
         <>
+          {message.fallback_reason === 'llm_disabled' ? (
+            // The server answers from passages by design (no hosted model): not a warning.
+            <Notice tone="slate" icon={<Quote className="size-4" />} title="Answered with quoted passages">
+              {fallbackExplanation(message.fallback_reason)}
+            </Notice>
+          ) : (
           <Notice
             tone="amber"
             icon={message.fallback_reason?.startsWith('model_') ? <WifiOff className="size-4" /> : <AlertTriangle className="size-4" />}
@@ -283,6 +290,7 @@ export function AnswerView({
           >
             {fallbackExplanation(message.fallback_reason)}
           </Notice>
+          )}
           {message.claims.length > 0 ? (
             <Claims message={message} activeCitation={activeCitation} onOpenCitation={onOpenCitation} />
           ) : (

@@ -1,8 +1,9 @@
 """File checks and text extraction for uploaded documents.
 
-Supported: PDF (text layer; scanned PDFs without text are rejected, no OCR), Markdown and plain
-text. Extraction returns *sections*: runs of text that share a page number and a heading, so
-every chunk cut from a section can be cited precisely.
+Supported: PDF (text layer; scanned PDFs without text are rejected, no OCR), Markdown, plain
+text, and Word, PowerPoint and Excel files (``app/ingestion/office.py``). Extraction returns
+*sections*: runs of text that share a page number and a heading, so every chunk cut from a
+section can be cited precisely.
 """
 
 from __future__ import annotations
@@ -17,6 +18,15 @@ from pathlib import PurePosixPath
 from pypdf import PasswordType, PdfReader
 
 from app.core.errors import AppError, UnprocessableError, UnsupportedMediaTypeError
+from app.ingestion.office import (
+    DOCX,
+    LEGACY_EXTENSIONS,
+    PPTX,
+    XLSX,
+    check_office_zip,
+    extract_office,
+    legacy_format_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +34,16 @@ PDF = "application/pdf"
 MARKDOWN = "text/markdown"
 PLAIN_TEXT = "text/plain"
 
-MEDIA_TYPES = {".pdf": PDF, ".md": MARKDOWN, ".markdown": MARKDOWN, ".txt": PLAIN_TEXT}
+MEDIA_TYPES = {
+    ".pdf": PDF,
+    ".md": MARKDOWN,
+    ".markdown": MARKDOWN,
+    ".txt": PLAIN_TEXT,
+    ".docx": DOCX,
+    ".pptx": PPTX,
+    ".xlsx": XLSX,
+}
+OFFICE = {DOCX, PPTX, XLSX}
 SUPPORTED_EXTENSIONS = ", ".join(sorted(MEDIA_TYPES))
 MAX_HEADING_CHARS = 500
 
@@ -59,7 +78,10 @@ def clean_filename(raw: str | None) -> str:
 
 def detect_media_type(filename: str, data: bytes) -> str:
     """Accept a file only if its extension is supported and its content matches it."""
-    media_type = MEDIA_TYPES.get(PurePosixPath(filename.lower()).suffix)
+    suffix = PurePosixPath(filename.lower()).suffix
+    media_type = MEDIA_TYPES.get(suffix)
+    if media_type is None and suffix in LEGACY_EXTENSIONS:
+        raise legacy_format_error(suffix)
     if media_type is None:
         raise UnsupportedMediaTypeError(
             f"Only these file types are supported: {SUPPORTED_EXTENSIONS}."
@@ -67,6 +89,8 @@ def detect_media_type(filename: str, data: bytes) -> str:
     if media_type == PDF:
         if not data.startswith(b"%PDF-"):
             raise UnsupportedMediaTypeError("The file is not a valid PDF.")
+    elif media_type in OFFICE:
+        check_office_zip(media_type, data)
     else:
         decode_text(data)  # raises if it is not text
     return media_type
@@ -87,6 +111,9 @@ def decode_text(data: bytes) -> str:
 def extract(media_type: str, data: bytes, *, max_pdf_pages: int) -> Extracted:
     if media_type == PDF:
         extracted = extract_pdf(data, max_pages=max_pdf_pages)
+    elif media_type in OFFICE:
+        sections, page_count = extract_office(media_type, data, max_pages=max_pdf_pages)
+        extracted = Extracted(sections=sections, page_count=page_count)
     elif media_type == MARKDOWN:
         extracted = Extracted(extract_markdown(decode_text(data)))
     else:
@@ -96,6 +123,8 @@ def extract(media_type: str, data: bytes, *, max_pdf_pages: int) -> Extracted:
             raise UnprocessableError(
                 "No text could be extracted. Scanned PDFs (images only) are not supported."
             )
+        if media_type in OFFICE:
+            raise UnprocessableError("No text found. Images and scanned pages are not read.")
         raise UnprocessableError("The file contains no text.")
     return extracted
 

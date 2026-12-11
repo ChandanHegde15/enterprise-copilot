@@ -107,7 +107,7 @@ export function UploadPanel({ workspaceId }: { workspaceId: string }) {
       file,
       state: hasAcceptedExtension(file.name)
         ? { kind: 'queued' }
-        : { kind: 'error', message: 'Not a supported type. Use PDF, Markdown or plain text.' },
+        : { kind: 'error', message: 'Not a supported type. Use PDF, Word, PowerPoint, Excel, Markdown or plain text.' },
     }))
     if (added.length === 0) return
     setItems((all) => [...added, ...all])
@@ -154,7 +154,7 @@ export function UploadPanel({ workspaceId }: { workspaceId: string }) {
             choose files
           </button>
         </p>
-        <p className="text-xs text-slate-500">PDF, Markdown or plain text. Several at once is fine.</p>
+        <p className="text-xs text-slate-500">PDF, Word, PowerPoint, Excel, Markdown or plain text. Several at once is fine.</p>
         <input
           ref={inputRef}
           type="file"

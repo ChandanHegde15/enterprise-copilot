@@ -54,6 +54,13 @@ describe('AnswerView', () => {
     expect(screen.getByRole('button', { name: /^Source 1:/ })).toBeInTheDocument()
   })
 
+  it('presents passage-only answers calmly when the server has no model', () => {
+    renderAnswer({ status: 'fallback', model: 'extractive', fallback_reason: 'llm_disabled' })
+    expect(screen.getByText('Answered with quoted passages')).toBeInTheDocument()
+    expect(screen.queryByText('No generated answer')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Source 1:/ })).toBeInTheDocument()
+  })
+
   it('marks a citation whose document was deleted', () => {
     renderAnswer({ citations: [{ ...citation, chunk_id: null, document_id: null }] })
     expect(screen.getByText('(document deleted)')).toBeInTheDocument()

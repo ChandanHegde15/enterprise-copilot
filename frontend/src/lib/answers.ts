@@ -4,7 +4,7 @@
 export function fallbackExplanation(reason: string | null | undefined): string {
   switch (reason) {
     case 'llm_disabled':
-      return 'Answer generation is turned off on this server, so here are the best matching passages.'
+      return 'This server answers with the passages from your documents that best match the question, quoted and cited. It does not generate text.'
     case 'model_timeout':
       return 'The language model took too long to reply (it may be starting up), so here are the best matching passages.'
     case 'model_unreachable':
@@ -41,14 +41,15 @@ export function formatLatency(ms: number | null | undefined): string | null {
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`
 }
 
-/** "handbook.pdf, page 3" or "guide.md › Setup › Install". */
+/** "handbook.pdf · page 3", "deck.pptx · slide 2 · Roadmap" or "guide.md · Setup > Install". */
 export function citationLocation(citation: {
   filename: string
   page: number | null
   heading: string | null
 }): string {
   const parts = [citation.filename]
-  if (citation.page !== null) parts.push(`page ${citation.page}`)
+  const unit = citation.filename.toLowerCase().endsWith('.pptx') ? 'slide' : 'page'
+  if (citation.page !== null) parts.push(`${unit} ${citation.page}`)
   if (citation.heading) parts.push(citation.heading)
   return parts.join(' · ')
 }

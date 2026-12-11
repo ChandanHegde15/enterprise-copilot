@@ -215,7 +215,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Document
-         * @description Upload a PDF, Markdown or text file (multipart field ``file``).
+         * @description Upload a PDF, Word, PowerPoint, Excel, Markdown or text file (multipart field ``file``).
          *
          *     The response says ``ready``; indexing then runs in the background (poll the document until
          *     ``indexed`` or ``failed``).

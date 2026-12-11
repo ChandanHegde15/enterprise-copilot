@@ -375,3 +375,44 @@ def _docs(api: TestClient, headers: dict[str, str], ws: str) -> list[str]:
 
 def _chunks(api: TestClient, headers: dict[str, str], ws: str, doc_id: str) -> list[dict]:
     return api.get(docs_url(ws, f"/{doc_id}/chunks"), headers=headers).json()
+
+
+# ------------------------------------------------------- Office uploads (M8, step 11)
+
+
+def test_office_files_are_indexed_searchable_and_isolated(api: TestClient) -> None:
+    from tests.office_factory import SAMPLE_XLSX_ROWS, make_docx, make_pptx, make_xlsx
+
+    owner, ws = owner_with_workspace(api)
+    files = {
+        "policy.docx": make_docx(
+            [("h1", "Leave"), ("p", "Staff receive a quokka bonus after five years.")]
+        ),
+        "plan.pptx": make_pptx([{"title": "Roadmap", "bullets": ["Launch the zanzibar portal"]}]),
+        "people.xlsx": make_xlsx({"People": SAMPLE_XLSX_ROWS}),
+    }
+    docs = {
+        name: upload_indexed(api, owner, ws, filename=name, data=data)
+        for name, data in files.items()
+    }
+    assert docs["plan.pptx"]["page_count"] == 1
+
+    hit = search(api, owner, ws, "quokka bonus", mode="bm25")[0]
+    assert (hit["filename"], hit["heading"]) == ("policy.docx", "Leave")
+    hit = search(api, owner, ws, "zanzibar portal", mode="bm25")[0]
+    assert (hit["filename"], hit["page"], hit["heading"]) == ("plan.pptx", 1, "Roadmap")
+    hit = search(api, owner, ws, "Ravi Security", mode="bm25")[0]
+    assert (hit["filename"], hit["heading"]) == ("people.xlsx", "People")
+
+    # Another workspace sees none of it.
+    outsider, other = owner_with_workspace(api, "Other")
+    assert search(api, outsider, other, "quokka zanzibar Ravi", mode="bm25") == []
+    for doc in docs.values():
+        assert api.get(docs_url(ws, f"/{doc['id']}"), headers=outsider).status_code == 404
+
+
+def test_legacy_office_upload_is_refused_with_advice(api: TestClient) -> None:
+    owner, ws = owner_with_workspace(api)
+    response = upload(api, owner, ws, filename="old.doc", data=b"\xd0\xcf\x11\xe0" + b"\0" * 64)
+    assert response.status_code == 415
+    assert "save it as .docx" in response.json()["detail"]

@@ -465,7 +465,7 @@
           "documents"
         ],
         "summary": "Upload Document",
-        "description": "Upload a PDF, Markdown or text file (multipart field ``file``).\n\nThe response says ``ready``; indexing then runs in the background (poll the document until\n``indexed`` or ``failed``).",
+        "description": "Upload a PDF, Word, PowerPoint, Excel, Markdown or text file (multipart field ``file``).\n\nThe response says ``ready``; indexing then runs in the background (poll the document until\n``indexed`` or ``failed``).",
         "operationId": "upload_document_api_v1_workspaces__workspace_id__documents_post",
         "parameters": [
           {

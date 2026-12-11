@@ -105,7 +105,7 @@ async def upload_document(
     indexer: IndexerDep,
     background: BackgroundTasks,
 ) -> Document:
-    """Upload a PDF, Markdown or text file (multipart field ``file``).
+    """Upload a PDF, Word, PowerPoint, Excel, Markdown or text file (multipart field ``file``).
 
     The response says ``ready``; indexing then runs in the background (poll the document until
     ``indexed`` or ``failed``).

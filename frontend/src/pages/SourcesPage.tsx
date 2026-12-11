@@ -71,7 +71,7 @@ export function SourcesPage() {
           <ErrorNotice message={documents.error.message} onRetry={() => void documents.refetch()} />
         ) : documents.data.length === 0 ? (
           <EmptyState icon={<FileText className="size-5" />} title="No documents yet">
-            Upload a PDF, Markdown or text file above, or add a repository. Files become searchable
+            Upload a PDF, Office or text file above, or add a repository. Files become searchable
             once they show as Indexed.
           </EmptyState>
         ) : (
