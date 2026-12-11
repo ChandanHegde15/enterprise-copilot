@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app import limits
 from app.connectors.github import (
     GitHubClient,
     GitHubError,
@@ -35,7 +36,7 @@ from app.connectors.github import (
     media_type_for,
 )
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.core.errors import AppError, PayloadTooLargeError
 from app.ingestion.extract import PLAIN_TEXT
 from app.ingestion.lifecycle import chunk_rows, extract_chunks, purge_document
 from app.models import Chunk, Document, DocumentStatus, Source, SourceStatus
@@ -53,6 +54,20 @@ MAX_PATH_CHARS = 1024
 def display_name(path: str) -> str:
     """The document's filename: the repository path (shortened from the left if needed)."""
     return path if len(path) <= 255 else "…" + path[-254:]
+
+
+class _Budget:
+    """How many more passages a sync may add; a file that does not fit is skipped."""
+
+    def __init__(self, room: int) -> None:
+        self.room = room
+
+    def take(self, chunks: int) -> None:
+        if chunks > self.room:
+            raise PayloadTooLargeError(
+                "over the passage quota of the workspace owner (or the demo is full)"
+            )
+        self.room -= chunks
 
 
 class SourceSyncer:
@@ -123,12 +138,15 @@ class SourceSyncer:
                             Document.blob_sha,
                             Document.status,
                             Document.storage_key,
+                            Document.chunk_count,
                         ).where(
                             Document.workspace_id == workspace_id, Document.source_id == source_id
                         )
                     )
                 ).all()
             }
+            # Passages this sync may add (owner's quota and the site-wide limit, Module 10).
+            budget = _Budget(await limits.chunk_room(db, self.settings, workspace_id))
 
         snapshot = await self.github.snapshot(owner, name, ref)
         selected, skipped = self._select(snapshot.files, patterns)
@@ -160,7 +178,9 @@ class SourceSyncer:
                 )
             old = existing.get(file.path)
             try:
-                document_id = await self._store_file(workspace_id, source_id, file, data, old)
+                document_id = await self._store_file(
+                    workspace_id, source_id, file, data, old, budget
+                )
             except AppError as exc:  # not UTF-8 text, empty file, ...
                 skipped.append({"path": file.path, "reason": exc.detail or exc.title})
                 if old is not None:  # its previous version must not stay searchable
@@ -249,10 +269,12 @@ class SourceSyncer:
         file: RepoFile,
         data: bytes,
         old: Any | None,
+        budget: _Budget,
     ) -> uuid.UUID:
         """Create the document (added) or replace its content and chunks (changed)."""
         media_type = media_type_for(file.path) or PLAIN_TEXT  # always set: filtered in _select
         extracted, drafts = await extract_chunks(media_type, data, self.settings)
+        budget.take(len(drafts) - (old.chunk_count if old is not None else 0))
         document_id = old.id if old is not None else uuid.uuid4()
         key = document_key(workspace_id, document_id)
         fields = {

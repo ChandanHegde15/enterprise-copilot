@@ -9,8 +9,10 @@ import uuid
 from fastapi import APIRouter
 from pydantic import BaseModel, Field, field_validator
 
+from app import limits
 from app.auth.deps import AppSettings, DbSession
 from app.core.errors import ServiceUnavailableError
+from app.models import UsageKind
 from app.search import EmbedderDep, VectorStoreDep
 from app.search.service import SearchMode, search
 from app.workspaces.access import MemberAccess
@@ -51,7 +53,11 @@ class SearchResponse(BaseModel):
     results: list[SearchHitOut]
 
 
-@router.post("", response_model=SearchResponse)
+@router.post(
+    "",
+    response_model=SearchResponse,
+    responses={429: {"description": "Search rate limit reached (see Retry-After)"}},
+)
 async def search_workspace(
     body: SearchRequest,
     access: MemberAccess,
@@ -61,6 +67,7 @@ async def search_workspace(
     settings: AppSettings,
 ) -> SearchResponse:
     """Return the most relevant passages, each with its document, page and heading."""
+    await limits.consume(db, settings, access.user.id, UsageKind.SEARCH)
     started = time.perf_counter()
     try:
         result = await search(

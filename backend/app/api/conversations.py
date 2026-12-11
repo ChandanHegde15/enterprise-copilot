@@ -18,6 +18,7 @@ from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import limits
 from app.answers import LLMDep
 from app.answers.service import compose_answer, retrieve_evidence
 from app.auth.deps import AppSettings, DbSession
@@ -29,6 +30,7 @@ from app.models import (
     Feedback,
     Message,
     MessageRole,
+    UsageKind,
 )
 from app.search import EmbedderDep, VectorStoreDep
 from app.workspaces.access import MemberAccess, WorkspaceAccess
@@ -199,6 +201,7 @@ async def delete_conversation(
     "/conversations/{conversation_id}/messages",
     status_code=status.HTTP_201_CREATED,
     response_model=AskResponse,
+    responses={429: {"description": "Question rate limit reached (see Retry-After)"}},
 )
 async def ask(
     conversation_id: uuid.UUID,
@@ -213,6 +216,7 @@ async def ask(
     """Answer a question from the workspace's documents, with verified citations."""
     workspace_id = access.workspace.id
     conversation = await _own_conversation(db, access, conversation_id)
+    await limits.consume(db, settings, access.user.id, UsageKind.QUESTION)
     asked_at = datetime.now(UTC)
     try:
         evidence = await retrieve_evidence(

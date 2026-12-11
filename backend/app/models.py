@@ -5,6 +5,7 @@ Module 2 adds server-side login sessions.
 Module 3 adds uploaded documents and their text chunks.
 Module 5 adds conversations, messages (answers with their audit trail), citations and feedback.
 Module 6 adds sources (GitHub repositories) whose files become documents.
+Module 10 adds usage events for the per-user rate limits.
 Every later content table will carry ``workspace_id`` so access can be enforced
 on every query (FINAL_PLAN.md, requirement R3).
 """
@@ -379,3 +380,28 @@ class Feedback(TimestampMixin, Base):
     workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
     rating: Mapped[int] = mapped_column(SmallInteger)
     comment: Mapped[str | None] = mapped_column(String(1000))
+
+
+class UsageKind(enum.StrEnum):
+    QUESTION = "question"
+    SEARCH = "search"
+    UPLOAD = "upload"
+
+
+class UsageEvent(UUIDPrimaryKeyMixin, Base):
+    """One rate-limited request by a user (Module 10, fair use).
+
+    Kept in the database so the hourly limits survive restarts; rows older than the window are
+    deleted when the same user makes the same kind of request again.
+    """
+
+    __tablename__ = "usage_events"
+    __table_args__ = (
+        Index("ix_usage_events_user_id_kind_created_at", "user_id", "kind", "created_at"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    kind: Mapped[UsageKind] = mapped_column(_str_enum(UsageKind, "usage_kind"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

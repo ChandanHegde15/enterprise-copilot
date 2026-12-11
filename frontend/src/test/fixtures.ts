@@ -1,4 +1,4 @@
-import type { Citation, DocumentInfo, Member, Message, Passage, User, Workspace } from '../api/client'
+import type { Citation, DocumentInfo, Member, Message, Passage, Usage, User, Workspace } from '../api/client'
 
 export const WS = '11111111-1111-4111-8111-111111111111'
 export const DOC = '22222222-2222-4222-8222-222222222222'
@@ -76,3 +76,20 @@ export const members: Member[] = [
   { user_id: me.id, email: me.email, name: me.name, role: 'owner', joined_at: NOW },
   { user_id: 'u-member', email: 'member@example.com', name: null, role: 'member', joined_at: NOW },
 ]
+
+const MB = 1024 * 1024
+
+export function usage(overrides: Partial<Usage> = {}): Usage {
+  return {
+    workspaces: { used: 1, limit: 3 },
+    storage_bytes: { used: 3 * MB, limit: 30 * MB },
+    chunks: { used: 1_200, limit: 5_000 },
+    questions_per_hour: { used: 4, limit: 30 },
+    searches_per_hour: { used: 0, limit: 60 },
+    uploads_per_hour: { used: 2, limit: 20 },
+    sources_per_workspace: 2,
+    sync_cooldown_minutes: 10,
+    site_full: false,
+    ...overrides,
+  }
+}

@@ -51,6 +51,21 @@ def test_smoke_passes_with_the_fallback_and_checks_isolation(api: TestClient) ->
     )
     assert "a second account gets 404 on this workspace" in report.steps
     assert any(step.startswith("answer status fallback") for step in report.steps)
+    assert any(step.startswith("workspace created") for step in report.steps)
+
+    # Runs again in the same workspace (an account may own only a few workspaces).
+    again = run(
+        api,
+        origin=ORIGIN,
+        session=first,
+        expect="fallback",
+        production=False,
+        fact=None,
+        sleep=lambda _s: None,
+    )
+    assert any(step.startswith("workspace reused") for step in again.steps)
+    workspaces = api.get("/api/v1/workspaces", headers={"Cookie": f"ec_session={first}"}).json()
+    assert len(workspaces) == 1
 
 
 def test_smoke_fails_when_the_expected_status_differs(api: TestClient) -> None:

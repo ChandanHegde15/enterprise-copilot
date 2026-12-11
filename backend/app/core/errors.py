@@ -70,6 +70,17 @@ class UnprocessableError(AppError):
     title = "Unprocessable content"
 
 
+class TooManyRequestsError(AppError):
+    """A per-user rate limit; the response carries ``Retry-After`` (seconds)."""
+
+    status_code = 429
+    title = "Too many requests"
+
+    def __init__(self, detail: str, *, retry_after_s: int, extra: dict[str, Any] | None = None):
+        self.retry_after_s = max(1, int(retry_after_s))
+        super().__init__(detail, extra={"retry_after_s": self.retry_after_s, **(extra or {})})
+
+
 class ServiceUnavailableError(AppError):
     status_code = 503
     title = "Service unavailable"
@@ -102,8 +113,16 @@ def problem_response(
 
 
 async def _app_error_handler(_: Request, exc: AppError) -> JSONResponse:
+    headers = None
+    if isinstance(exc, TooManyRequestsError):
+        headers = {"Retry-After": str(exc.retry_after_s)}
     return problem_response(
-        exc.status_code, title=exc.title, detail=exc.detail, type_=exc.type_, extra=exc.extra
+        exc.status_code,
+        title=exc.title,
+        detail=exc.detail,
+        type_=exc.type_,
+        extra=exc.extra,
+        headers=headers,
     )
 
 

@@ -10,7 +10,8 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.auth.deps import CurrentUser, DbSession
+from app import limits
+from app.auth.deps import AppSettings, CurrentUser, DbSession
 from app.core.errors import ConflictError, NotFoundError
 from app.core.types import Email
 from app.models import User, Workspace, WorkspaceMember, WorkspaceRole
@@ -50,8 +51,17 @@ class MemberOut(BaseModel):
     joined_at: datetime
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=WorkspaceOut)
-async def create_workspace(body: WorkspaceCreate, user: CurrentUser, db: DbSession) -> WorkspaceOut:
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    response_model=WorkspaceOut,
+    responses={409: {"description": "The user already owns the maximum number of workspaces"}},
+)
+async def create_workspace(
+    body: WorkspaceCreate, user: CurrentUser, db: DbSession, settings: AppSettings
+) -> WorkspaceOut:
+    # Two creates at the same moment can both pass; the overshoot is at most one workspace.
+    await limits.check_workspace_quota(db, settings, user.id)
     workspace = Workspace(name=body.name, created_by=user.id)
     db.add(workspace)
     await db.flush()

@@ -305,6 +305,9 @@
               }
             }
           },
+          "409": {
+            "description": "The user already owns the maximum number of workspaces"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -492,6 +495,15 @@
           },
           "409": {
             "description": "The same file is already in this workspace"
+          },
+          "413": {
+            "description": "Too large, or the owner's storage or passage quota is used"
+          },
+          "429": {
+            "description": "Upload rate limit reached (see Retry-After)"
+          },
+          "503": {
+            "description": "The demo is full: new uploads are paused"
           },
           "422": {
             "description": "Validation Error",
@@ -964,7 +976,13 @@
             }
           },
           "409": {
-            "description": "This repository is already a source of the workspace"
+            "description": "Already a source, or the workspace has the maximum of sources"
+          },
+          "413": {
+            "description": "The owner's passage quota is used"
+          },
+          "503": {
+            "description": "The demo is full: new syncs are paused"
           },
           "422": {
             "description": "Validation Error",
@@ -1225,6 +1243,18 @@
               }
             }
           },
+          "409": {
+            "description": "A sync of this source is already running"
+          },
+          "413": {
+            "description": "The owner's passage quota is used"
+          },
+          "429": {
+            "description": "Synced too recently (see Retry-After)"
+          },
+          "503": {
+            "description": "The demo is full: new syncs are paused"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1278,6 +1308,9 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Search rate limit reached (see Retry-After)"
           },
           "422": {
             "description": "Validation Error",
@@ -1539,6 +1572,9 @@
               }
             }
           },
+          "429": {
+            "description": "Question rate limit reached (see Retry-After)"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1609,6 +1645,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/usage": {
+      "get": {
+        "tags": [
+          "usage"
+        ],
+        "summary": "Get Usage",
+        "operationId": "get_usage_api_v1_usage_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageOut"
                 }
               }
             }
@@ -2304,6 +2361,24 @@
         ],
         "title": "MessageRole"
       },
+      "Meter": {
+        "properties": {
+          "used": {
+            "type": "integer",
+            "title": "Used"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "used",
+          "limit"
+        ],
+        "title": "Meter"
+      },
       "PassageOut": {
         "properties": {
           "document": {
@@ -2718,6 +2793,54 @@
         },
         "type": "object",
         "title": "SourceUpdate"
+      },
+      "UsageOut": {
+        "properties": {
+          "workspaces": {
+            "$ref": "#/components/schemas/Meter"
+          },
+          "storage_bytes": {
+            "$ref": "#/components/schemas/Meter"
+          },
+          "chunks": {
+            "$ref": "#/components/schemas/Meter"
+          },
+          "questions_per_hour": {
+            "$ref": "#/components/schemas/Meter"
+          },
+          "searches_per_hour": {
+            "$ref": "#/components/schemas/Meter"
+          },
+          "uploads_per_hour": {
+            "$ref": "#/components/schemas/Meter"
+          },
+          "sources_per_workspace": {
+            "type": "integer",
+            "title": "Sources Per Workspace"
+          },
+          "sync_cooldown_minutes": {
+            "type": "integer",
+            "title": "Sync Cooldown Minutes"
+          },
+          "site_full": {
+            "type": "boolean",
+            "title": "Site Full"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspaces",
+          "storage_bytes",
+          "chunks",
+          "questions_per_hour",
+          "searches_per_hour",
+          "uploads_per_hour",
+          "sources_per_workspace",
+          "sync_cooldown_minutes",
+          "site_full"
+        ],
+        "title": "UsageOut",
+        "description": "Quotas cover every workspace the user owns; rates count the last hour."
       },
       "UserOut": {
         "properties": {

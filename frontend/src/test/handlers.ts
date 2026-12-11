@@ -1,6 +1,6 @@
 import { http, HttpResponse } from 'msw'
 
-import { members, me, workspace } from './fixtures'
+import { members, me, usage, workspace } from './fixtures'
 
 const API = '*/api/v1'
 
@@ -16,6 +16,7 @@ export const baseHandlers = [
   http.get(`${API}/auth/me`, () => HttpResponse.json(me)),
   http.get(`${API}/auth/providers`, () => HttpResponse.json({ google: false, dev_login: true })),
   http.get(`${API}/workspaces`, () => HttpResponse.json([workspace])),
+  http.get(`${API}/usage`, () => HttpResponse.json(usage())),
   http.get(`${API}/workspaces/:ws/members`, () => HttpResponse.json(members)),
   http.get(`${API}/workspaces/:ws/documents`, () => HttpResponse.json([])),
   http.get(`${API}/workspaces/:ws/sources`, () => HttpResponse.json([])),

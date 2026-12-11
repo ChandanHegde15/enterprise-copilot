@@ -3,7 +3,7 @@ import { CheckCircle2, FileUp, UploadCloud, X, XCircle } from 'lucide-react'
 import { useEffect, useRef, useState, type DragEvent } from 'react'
 
 import { ApiError, uploadDocument, type DocumentInfo } from '../../api/client'
-import { keys } from '../../api/hooks'
+import { keys, refreshUsage } from '../../api/hooks'
 import { cn } from '../../lib/cn'
 import { formatBytes } from '../../lib/format'
 import { ACCEPTED_EXTENSIONS, hasAcceptedExtension } from '../../lib/upload'
@@ -79,6 +79,7 @@ export function UploadPanel({ workspaceId }: { workspaceId: string }) {
           }
         })
         .finally(() => {
+          refreshUsage(client)
           controllers.current.delete(item.id)
           running.current -= 1
           pump()

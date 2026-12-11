@@ -473,6 +473,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Usage */
+        get: operations["get_usage_api_v1_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -726,6 +743,13 @@ export interface components {
          * @enum {string}
          */
         MessageRole: "user" | "assistant";
+        /** Meter */
+        Meter: {
+            /** Used */
+            used: number;
+            /** Limit */
+            limit: number;
+        };
         /**
          * PassageOut
          * @description One chunk with the chunks around it, for showing a citation in context.
@@ -882,6 +906,24 @@ export interface components {
             ref?: string | null;
             /** Include Globs */
             include_globs?: string[] | null;
+        };
+        /**
+         * UsageOut
+         * @description Quotas cover every workspace the user owns; rates count the last hour.
+         */
+        UsageOut: {
+            workspaces: components["schemas"]["Meter"];
+            storage_bytes: components["schemas"]["Meter"];
+            chunks: components["schemas"]["Meter"];
+            questions_per_hour: components["schemas"]["Meter"];
+            searches_per_hour: components["schemas"]["Meter"];
+            uploads_per_hour: components["schemas"]["Meter"];
+            /** Sources Per Workspace */
+            sources_per_workspace: number;
+            /** Sync Cooldown Minutes */
+            sync_cooldown_minutes: number;
+            /** Site Full */
+            site_full: boolean;
         };
         /** UserOut */
         UserOut: {
@@ -1180,6 +1222,13 @@ export interface operations {
                     "application/json": components["schemas"]["WorkspaceOut"];
                 };
             };
+            /** @description The user already owns the maximum number of workspaces */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1358,6 +1407,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Too large, or the owner's storage or passage quota is used */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1366,6 +1422,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Upload rate limit reached (see Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The demo is full: new uploads are paused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1589,8 +1659,15 @@ export interface operations {
                     "application/json": components["schemas"]["SourceOut"];
                 };
             };
-            /** @description This repository is already a source of the workspace */
+            /** @description Already a source, or the workspace has the maximum of sources */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The owner's passage quota is used */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1604,6 +1681,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description The demo is full: new syncs are paused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1726,6 +1810,20 @@ export interface operations {
                     "application/json": components["schemas"]["SourceOut"];
                 };
             };
+            /** @description A sync of this source is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The owner's passage quota is used */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -1734,6 +1832,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Synced too recently (see Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The demo is full: new syncs are paused */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1769,6 +1881,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Search rate limit reached (see Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1934,6 +2053,13 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Question rate limit reached (see Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     give_feedback_api_v1_workspaces__workspace_id__messages__message_id__feedback_post: {
@@ -1968,6 +2094,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_usage_api_v1_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UsageOut"];
                 };
             };
         };

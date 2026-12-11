@@ -1,19 +1,33 @@
 import { FileText, GitBranch, Plus } from 'lucide-react'
 import { useState } from 'react'
 
-import { useDocuments, useSources } from '../api/hooks'
+import { useDocuments, useSources, useUsage } from '../api/hooks'
 import { useWorkspace } from '../components/workspace'
 import { DocumentsTable } from '../components/sources/DocumentsTable'
 import { SourceCard } from '../components/sources/SourceCard'
 import { AddSourceDialog } from '../components/sources/SourceDialogs'
 import { UploadPanel } from '../components/sources/UploadPanel'
-import { Button, EmptyState, ErrorNotice, Skeleton } from '../components/ui'
+import { UsageBar } from '../components/sources/UsageBar'
+import { Button, EmptyState, ErrorNotice, ExplainedDisabled, Skeleton } from '../components/ui'
 
 export function SourcesPage() {
   const { workspace } = useWorkspace()
   const documents = useDocuments(workspace.id)
   const sources = useSources(workspace.id)
+  const usage = useUsage()
   const [adding, setAdding] = useState(false)
+  const maxSources = usage.data?.sources_per_workspace
+  const sourcesFull = maxSources !== undefined && (sources.data?.length ?? 0) >= maxSources
+  const addButton = (
+    <Button
+      size="sm"
+      icon={<Plus className="size-4" />}
+      onClick={() => setAdding(true)}
+      disabled={sourcesFull}
+    >
+      Add GitHub repository
+    </Button>
+  )
 
   return (
     <div className="mx-auto max-w-5xl space-y-8 px-6 py-8">
@@ -25,6 +39,8 @@ export function SourcesPage() {
         </p>
       </header>
 
+      <UsageBar isOwner={workspace.role === 'owner'} />
+
       <UploadPanel workspaceId={workspace.id} />
 
       <section aria-labelledby="sources-heading" className="space-y-3">
@@ -35,9 +51,15 @@ export function SourcesPage() {
             </h2>
             <p className="text-xs text-slate-500">Public GitHub repositories, synced by commit.</p>
           </div>
-          <Button size="sm" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
-            Add GitHub repository
-          </Button>
+          {sourcesFull ? (
+            <ExplainedDisabled
+              reason={`A workspace can have up to ${maxSources} repositories in this demo. Delete one to add another.`}
+            >
+              {addButton}
+            </ExplainedDisabled>
+          ) : (
+            addButton
+          )}
         </div>
         {sources.isPending ? (
           <Skeleton className="h-20 w-full" />

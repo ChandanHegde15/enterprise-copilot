@@ -15,6 +15,7 @@ import {
   type Source,
   type SourceCreate,
   type SourceUpdate,
+  type Usage,
   type User,
   type Workspace,
 } from './client'
@@ -26,6 +27,7 @@ export const keys = {
   me: ['me'] as const,
   providers: ['providers'] as const,
   workspaces: ['workspaces'] as const,
+  usage: ['usage'] as const,
   members: (ws: string) => ['workspaces', ws, 'members'] as const,
   documents: (ws: string) => ['workspaces', ws, 'documents'] as const,
   sources: (ws: string) => ['workspaces', ws, 'sources'] as const,
@@ -33,6 +35,21 @@ export const keys = {
   conversation: (ws: string, id: string) => ['workspaces', ws, 'conversations', id] as const,
   passage: (ws: string, doc: string, chunk: string) =>
     ['workspaces', ws, 'passages', doc, chunk] as const,
+}
+
+// ----------------------------------------------------------------------------------- usage
+
+/** The signed-in user's fair-use quotas and hourly limits (the usage bar). */
+export function useUsage() {
+  return useQuery({
+    queryKey: keys.usage,
+    queryFn: ({ signal }) => api<Usage>('/usage', { signal }),
+  })
+}
+
+/** After anything that may change the numbers (also after a refusal: it may have counted). */
+export function refreshUsage(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: keys.usage })
 }
 
 // ------------------------------------------------------------------------------------ auth
@@ -102,6 +119,7 @@ export function useCreateWorkspace() {
       client.setQueryData<Workspace[]>(keys.workspaces, (old) => [...(old ?? []), created])
       void client.invalidateQueries({ queryKey: keys.workspaces, exact: true })
     },
+    onSettled: () => refreshUsage(client),
   })
 }
 
@@ -164,6 +182,7 @@ export function useDeleteDocument(workspaceId: string) {
       client.setQueryData<DocumentInfo[]>(keys.documents(workspaceId), (old) =>
         old?.filter((d) => d.id !== documentId),
       )
+      refreshUsage(client)
     },
   })
 }
@@ -182,7 +201,10 @@ export function useSources(workspaceId: string) {
         const before = previous?.find((p) => p.id === s.id)
         return s.status === 'syncing' || (before !== undefined && before.status !== s.status)
       })
-      if (changed) void client.invalidateQueries({ queryKey: keys.documents(workspaceId) })
+      if (changed) {
+        void client.invalidateQueries({ queryKey: keys.documents(workspaceId) })
+        refreshUsage(client)
+      }
       return sources
     },
     refetchInterval: (query) =>
@@ -202,6 +224,7 @@ export function useCreateSource(workspaceId: string) {
     onSuccess: (created) => {
       client.setQueryData<Source[]>(keys.sources(workspaceId), (old) => [created, ...(old ?? [])])
     },
+    onSettled: () => refreshUsage(client),
   })
 }
 
@@ -237,6 +260,7 @@ export function useDeleteSource(workspaceId: string) {
         old?.filter((s) => s.id !== id),
       )
       void client.invalidateQueries({ queryKey: keys.documents(workspaceId) })
+      refreshUsage(client)
     },
   })
 }
@@ -318,6 +342,7 @@ export function useAsk(workspaceId: string) {
       void client.invalidateQueries({ queryKey: keys.conversations(workspaceId), exact: true })
       void client.invalidateQueries({ queryKey: key })
     },
+    onSettled: () => refreshUsage(client),
   })
 }
 

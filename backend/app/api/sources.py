@@ -12,6 +12,7 @@ added it or the workspace owner (the same rule as deleting a document). Every qu
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any
@@ -22,7 +23,8 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.deps import DbSession
+from app import limits
+from app.auth.deps import AppSettings, DbSession
 from app.connectors.github import (
     DEFAULT_GLOBS,
     GitHubClient,
@@ -37,6 +39,7 @@ from app.core.errors import (
     ForbiddenError,
     NotFoundError,
     ServiceUnavailableError,
+    TooManyRequestsError,
     UnprocessableError,
 )
 from app.ingestion.lifecycle import purge_document
@@ -158,7 +161,11 @@ def _out(source: Source) -> SourceOut:
     "",
     status_code=status.HTTP_201_CREATED,
     response_model=SourceOut,
-    responses={409: {"description": "This repository is already a source of the workspace"}},
+    responses={
+        409: {"description": "Already a source, or the workspace has the maximum of sources"},
+        413: {"description": "The owner's passage quota is used"},
+        503: {"description": "The demo is full: new syncs are paused"},
+    },
 )
 async def create_source(
     body: SourceCreate,
@@ -166,6 +173,7 @@ async def create_source(
     db: DbSession,
     github: GitHubDep,
     syncer: SyncerDep,
+    settings: AppSettings,
     background: BackgroundTasks,
 ) -> SourceOut:
     """Add a public GitHub repository; its first sync starts in the background."""
@@ -173,6 +181,8 @@ async def create_source(
     workspace_id = access.workspace.id
     if await _find_repo(db, workspace_id, owner, name) is not None:
         raise _duplicate_repo()
+    await _check_room(db, settings, access)
+    await limits.check_source_count(db, settings, workspace_id)
     try:
         info = await github.repository(owner, name)
     except GitHubError as exc:
@@ -242,17 +252,35 @@ async def update_source(
     return _out(source)
 
 
-@router.post("/{source_id}/sync", status_code=status.HTTP_202_ACCEPTED, response_model=SourceOut)
+@router.post(
+    "/{source_id}/sync",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=SourceOut,
+    responses={
+        409: {"description": "A sync of this source is already running"},
+        413: {"description": "The owner's passage quota is used"},
+        429: {"description": "Synced too recently (see Retry-After)"},
+        503: {"description": "The demo is full: new syncs are paused"},
+    },
+)
 async def sync_source(
     source_id: uuid.UUID,
     access: MemberAccess,
     db: DbSession,
     syncer: SyncerDep,
+    settings: AppSettings,
     background: BackgroundTasks,
 ) -> SourceOut:
     """Sync again: only files whose content changed since the last sync are processed."""
     source = await _get_source(db, access, source_id)
+    if _is_syncing(source):
+        raise _already_syncing()
     now = datetime.now(UTC)
+    wait = limits.sync_wait_s(settings, source.sync_started_at, now)
+    if wait > 0:
+        raise _cooldown(settings, wait)
+    await _check_room(db, settings, access)
+    cooldown = timedelta(minutes=settings.sync_cooldown_minutes)
     # Atomic claim: two requests at the same moment cannot both start a sync.
     claimed = await db.execute(
         update(Source)
@@ -264,12 +292,13 @@ async def sync_source(
                 Source.sync_started_at.is_(None),
                 Source.sync_started_at < now - SYNC_STALE_AFTER,
             ),
+            or_(Source.sync_started_at.is_(None), Source.sync_started_at <= now - cooldown),
         )
         .values(status=SourceStatus.SYNCING, sync_started_at=now, error=None)
     )
     await db.commit()
     if claimed.rowcount == 0:
-        raise ConflictError("A sync of this source is already running.")
+        raise _already_syncing()
     await db.refresh(source)
     background.add_task(syncer.sync_source, access.workspace.id, source.id)
     return _out(source)
@@ -352,6 +381,28 @@ def _is_syncing(source: Source) -> bool:
         source.status is SourceStatus.SYNCING
         and source.sync_started_at is not None
         and source.sync_started_at > datetime.now(UTC) - SYNC_STALE_AFTER
+    )
+
+
+async def _check_room(db: AsyncSession, settings: AppSettings, access: WorkspaceAccess) -> None:
+    """A sync may add passages: refuse it up front when there is no room at all."""
+    await limits.check_site_room(db, settings)
+    owner_id = await limits.workspace_owner(db, access.workspace.id)
+    await limits.check_chunk_quota(
+        db, settings, owner_id=owner_id, is_owner=access.is_owner, new_chunks=0
+    )
+
+
+def _already_syncing() -> ConflictError:
+    return ConflictError("A sync of this source is already running.")
+
+
+def _cooldown(settings: AppSettings, wait_s: float) -> TooManyRequestsError:
+    return TooManyRequestsError(
+        f"A source can be synced once every {settings.sync_cooldown_minutes} min in this demo. "
+        f"Try again in {limits.wait_text(wait_s)}.",
+        retry_after_s=math.ceil(wait_s),
+        extra={"limit": "sync"},
     )
 
 

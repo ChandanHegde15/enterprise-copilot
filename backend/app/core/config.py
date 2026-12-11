@@ -143,6 +143,22 @@ class Settings(BaseSettings):
     github_max_files: int = Field(default=500, ge=1, le=5000)
     github_max_file_kb: int = Field(default=512, ge=1, le=10_240)
 
+    # Fair use (Module 10): anyone with a Google account can sign in to the public demo.
+    # Quotas belong to the workspace owner and cover all the workspaces they own.
+    max_workspaces_per_user: int = Field(default=3, ge=1, le=1000)
+    user_storage_mb: int = Field(default=30, ge=1, le=100_000)  # uploaded files, all workspaces
+    user_max_chunks: int = Field(default=5000, ge=1, le=10_000_000)  # uploads + repositories
+    max_sources_per_workspace: int = Field(default=2, ge=1, le=100)
+    # Requests per user per rolling hour (counted in the usage_events table).
+    questions_per_hour: int = Field(default=30, ge=1, le=100_000)
+    searches_per_hour: int = Field(default=60, ge=1, le=100_000)
+    uploads_per_hour: int = Field(default=20, ge=1, le=100_000)
+    # A source can be synced again this long after its previous sync started.
+    sync_cooldown_minutes: int = Field(default=10, ge=0, le=24 * 60)
+    # Site-wide stop: no new uploads or syncs once this many chunks exist in total (keeps
+    # the free database and vector tiers from filling up). Reading and asking keep working.
+    site_max_chunks: int = Field(default=150_000, ge=1, le=100_000_000)
+
     @field_validator("database_url")
     @classmethod
     def _normalize_db_url(cls, value: str) -> str:
@@ -214,6 +230,10 @@ class Settings(BaseSettings):
     @property
     def workspace_storage_bytes(self) -> int:
         return self.workspace_storage_mb * 1024 * 1024
+
+    @property
+    def user_storage_bytes(self) -> int:
+        return self.user_storage_mb * 1024 * 1024
 
     @property
     def dev_login_enabled(self) -> bool:

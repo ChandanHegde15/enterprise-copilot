@@ -96,6 +96,20 @@ describe('ChatPage', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument()
   })
 
+  it('shows the hourly question limit without a retry button', async () => {
+    const user = userEvent.setup()
+    askHandlers()
+    server.use(
+      http.post(`${API}/workspaces/:ws/conversations/:id/messages`, () =>
+        problem(429, 'You have asked 30 questions in the last hour, the limit for this demo. Try again in 12 min.'),
+      ),
+    )
+    renderApp(`/w/${WS}/chat`)
+    await user.type(await screen.findByLabelText('Your question'), 'How much leave?{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Try again in 12 min.')
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+  })
+
   it('says when a cited document has been deleted, showing the saved quote', async () => {
     const user = userEvent.setup()
     const deleted = { ...citation, chunk_id: null, document_id: null }

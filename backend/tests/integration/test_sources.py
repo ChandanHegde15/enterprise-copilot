@@ -75,6 +75,7 @@ def api(
         storage_dir=str(storage_dir),
         github_max_files=10,
         github_max_file_kb=1,
+        sync_cooldown_minutes=0,  # the cooldown has its own tests (test_limits.py)
     )
     app = create_app(settings, embedder=embedder, github=github)
     with TestClient(app, raise_server_exceptions=False) as client:

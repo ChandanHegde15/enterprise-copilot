@@ -28,6 +28,7 @@ export type Claim = Schemas['ClaimOut']
 export type AnswerStatus = Schemas['AnswerStatus']
 export type AskResponse = Schemas['AskResponse']
 export type Feedback = Schemas['FeedbackOut']
+export type Usage = Schemas['UsageOut']
 
 /** What a sync stores in `source.last_sync` (see backend `app/connectors/sync.py`). */
 export interface SyncSummary {
@@ -73,6 +74,10 @@ export function describeProblem(status: number, problem: Problem): string {
       .join('; ')
   }
   if (problem.detail) return problem.detail
+  // Fair-use limits normally explain themselves in `detail`; these cover a bare status
+  // (from a proxy, for example).
+  if (status === 429) return 'Too many requests for this demo. Wait a few minutes and try again.'
+  if (status === 413) return 'Too large for the limits of this demo.'
   if (problem.title) return problem.title
   if (status === 0) return 'Cannot reach the server. Check your connection and try again.'
   return `The request failed (HTTP ${status}).`

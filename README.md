@@ -21,6 +21,7 @@ Ask questions of your company's documents and get answers you can check: every s
 | **Works when the model is down** (R9) | Falls back to the best sentences of the top passages, quoted and cited | production runs this way |
 | **No data to third-party AI APIs** (R10) | Qwen3 behind an OpenAI-compatible endpoint you host (Ollama locally) | [`llm.py`](backend/app/answers/llm.py) |
 | **Deletion** (R11) | Deleting a document or source removes its rows, vectors and stored file | integration tests |
+| **Fair use on a public site** | Per-owner quotas (workspaces, file storage, passages), hourly per-user limits (429 with "try again in N min"), and a site-wide stop for new content before the free tiers fill up | [`limits.py`](backend/app/limits.py), [`test_limits.py`](backend/tests/integration/test_limits.py) |
 
 ## Architecture
 
@@ -70,6 +71,19 @@ The README tables are written by `python -m eval.readme_numbers` from the saved 
 - **Prompt injection.** Passages are data inside `<evidence>` tags. Text that would open or close a tag or a chat turn is neutralised after Unicode normalisation (so full-width, entity and zero-width disguises fail too). Whatever the model replies, the citation checker drops citations to passages it was not given and quotes that are not in the passage, and removes any claim with a link or email address that none of its cited passages contains. What remains possible: a model may repeat a sentence that a planted document says. It is still quoted and cited, so the reader sees which document it came from.
 - **Secrets.** `python -m scripts.secret_scan` (from `backend/`) checks every commit in the history and the working tree for keys, tokens, passwords in database URLs, session cookies and committed `.env`/key files; CI runs it on the full history. Secrets live only in `backend/.env` locally and in the Render dashboard. Configuration errors name the setting, never its value.
 - **Sessions and requests.** httpOnly, `SameSite=Lax`, `Secure` in production; only a SHA-256 hash of the session token is stored. State-changing requests from a foreign `Origin` are refused. Dev login answers 404 in production; the API refuses to start in production with local URLs or local file storage.
+- **Fair use.** Anyone with a Google account can sign in to the public demo, so no single account can fill it or keep the small server busy. Every limit is a setting (Render env):
+
+  | Limit | Default | When reached |
+  |---|---|---|
+  | Workspaces you own | 3 (`MAX_WORKSPACES_PER_USER`) | 409 |
+  | Uploaded files, across your workspaces | 30 MB (`USER_STORAGE_MB`) | 413 |
+  | Passages (uploads and repositories), across your workspaces | 5,000 (`USER_MAX_CHUNKS`) | 413; a sync skips files that do not fit, with the reason |
+  | Repository sources per workspace | 2 (`MAX_SOURCES_PER_WORKSPACE`); `GITHUB_MAX_FILES` 200 on the public site | 409 |
+  | Questions / searches / uploads per hour, per user | 30 / 60 / 20 (`QUESTIONS_PER_HOUR`, ...) | 429 with `Retry-After` |
+  | Syncs of one source | one per 10 min (`SYNC_COOLDOWN_MINUTES`) | 429 with `Retry-After` |
+  | All passages on the site | 150,000 (`SITE_MAX_CHUNKS`) | 503 "the demo is full" for new uploads and syncs; reading, searching and asking keep working |
+
+  Quotas belong to the workspace owner: a member's uploads count toward the owner's quota. Hourly limits are counted from a `usage_events` table, so a restart does not reset them; a per-user lock keeps parallel requests from slipping past. The Sources page shows the owner a usage bar (`GET /api/v1/usage`).
 - **Uploads.** Type checked by content, size limits, encrypted/scanned PDFs refused with a reason, Office zip-bomb limits (100 MB unpacked, 200k cells), legacy formats refused with advice. Answers are rendered as text, never as HTML or Markdown.
 
 ## Demo workspace
@@ -153,6 +167,7 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `GET .../sources`, `GET .../sources/{src}` | Sources with status, last commit, file count and what the last sync added, changed, removed and skipped |
 | `PATCH .../sources/{src}`, `POST .../sources/{src}/sync`, `DELETE .../sources/{src}` | Change `ref`/globs; sync again (409 while running); delete the source and its documents |
 | `POST /api/v1/workspaces/{id}/search` | `{"query": "...", "mode": "hybrid", "top_k": 10}`; modes `dense`, `bm25`, `hybrid`, `hybrid_rerank` |
+| `GET /api/v1/usage` | Your fair-use quotas and hourly counts, and whether the site is full ([limits](#security)) |
 
 Interactive docs: http://127.0.0.1:8000/docs (local only). Errors are RFC 9457 `application/problem+json`.
 
@@ -168,7 +183,7 @@ Interactive docs: http://127.0.0.1:8000/docs (local only). Errors are RFC 9457 `
 - A sync costs two GitHub API calls: the commit the ref points to, and its file tree with each file's git blob SHA. File contents come from `raw.githubusercontent.com` pinned to the commit; each download is checked against its blob SHA.
 - Comparing blob SHAs gives the exact change set: **added** files are indexed, **changed** files keep their document ID and get new chunks, **removed** files leave storage, Qdrant and PostgreSQL, **unchanged** files are not downloaded. Each file is committed on its own, so an interrupted sync resumes where it stopped.
 - Live check: syncing the httpx docs from `1805ee0` to `e347fb5` changed exactly the 10 files GitHub's compare view lists; a resync of the same commit did nothing.
-- Limits: public repositories only, `GITHUB_MAX_FILES` (500) files and `GITHUB_MAX_FILE_KB` (512) per file; binary, non-UTF-8 and empty files are skipped with a reason.
+- Limits: public repositories only, `GITHUB_MAX_FILES` (500; 200 on the public site) files and `GITHUB_MAX_FILE_KB` (512) per file; binary, non-UTF-8 and empty files are skipped with a reason.
 
 ## Grounded answers
 
@@ -210,7 +225,7 @@ $env:SMOKE_SESSION_2 = '<cookie of a second account>'   # optional isolation che
 python -m scripts.smoke https://<app>.vercel.app --expect fallback   # or --expect answered with a model
 ```
 
-**Limits of the free setup.** The first request after the API has slept takes about a minute (the keep-alive avoids this). Uploads are capped at 4 MB because they pass through Vercel's proxy. Conversation history is not sent to the model (each question stands alone). Workspaces cannot be deleted yet.
+**Limits of the free setup.** The first request after the API has slept takes about a minute (the keep-alive avoids this). Uploads are capped at 4 MB because they pass through Vercel's proxy. Conversation history is not sent to the model (each question stands alone). Workspaces cannot be deleted yet, so the three workspaces an account may own are three for good.
 
 ## Tests
 

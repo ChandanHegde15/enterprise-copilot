@@ -101,7 +101,7 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
   const [pending, setPending] = useState<string | null>(null)
-  const [failed, setFailed] = useState<{ question: string; message: string } | null>(null)
+  const [failed, setFailed] = useState<{ question: string; message: string; limited: boolean } | null>(null)
   const [opened, setOpened] = useState<Opened | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
 
@@ -125,7 +125,8 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
         },
         onError: (error) => {
           setPending(null)
-          setFailed({ question, message: error.message })
+          // 429: the hourly question limit; trying again at once would only fail again.
+          setFailed({ question, message: error.message, limited: error instanceof ApiError && error.status === 429 })
         },
       },
     )
@@ -181,12 +182,18 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
               {failed && (
                 <>
                   <Question text={failed.question} muted />
-                  <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-                    <span>The question could not be answered: {failed.message}</span>
-                    <Button size="sm" icon={<RotateCcw className="size-3.5" />} onClick={() => send(failed.question)}>
-                      Try again
-                    </Button>
-                  </div>
+                  {failed.limited ? (
+                    <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                      {failed.message}
+                    </div>
+                  ) : (
+                    <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                      <span>The question could not be answered: {failed.message}</span>
+                      <Button size="sm" icon={<RotateCcw className="size-3.5" />} onClick={() => send(failed.question)}>
+                        Try again
+                      </Button>
+                    </div>
+                  )}
                 </>
               )}
               <div ref={bottom} />

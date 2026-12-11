@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.answers.llm import LLMProvider, OpenAICompatibleLLM
-from app.api import auth, conversations, documents, health, search, sources, workspaces
+from app.api import auth, conversations, documents, health, search, sources, usage, workspaces
 from app.auth.google import GoogleOAuth
 from app.connectors.github import GitHubAPI, GitHubClient
 from app.connectors.sync import SourceSyncer
@@ -113,6 +113,7 @@ def create_app(
     app.include_router(sources.router)
     app.include_router(search.router)
     app.include_router(conversations.router)
+    app.include_router(usage.router)
     return app
 
 

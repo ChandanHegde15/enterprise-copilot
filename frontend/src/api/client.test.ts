@@ -23,6 +23,11 @@ describe('describeProblem', () => {
   it('explains a network failure', () => {
     expect(describeProblem(0, {})).toMatch(/Cannot reach the server/)
   })
+
+  it('explains a bare 429 or 413 (no detail, e.g. from a proxy)', () => {
+    expect(describeProblem(429, { title: 'Too Many Requests' })).toMatch(/Wait a few minutes/)
+    expect(describeProblem(413, {})).toMatch(/limits of this demo/)
+  })
 })
 
 describe('api', () => {

@@ -8,8 +8,9 @@ Run from ``backend/`` against the public URL (the frontend domain; ``/api`` is f
 
 Copy a cookie from the browser after signing in (DevTools → Application → Cookies →
 ``ec_session``). Never commit or share it. ``--expect fallback`` checks the answer when the
-model is stopped. The script creates a workspace named "Smoke test …" and deletes the document
-and the conversation it made (workspaces cannot be deleted yet).
+model is stopped. The script reuses the account's "Smoke test" workspace (creating it the first
+time: an account may own only a few workspaces) and deletes the document and the conversation
+it made.
 """
 
 from __future__ import annotations
@@ -87,21 +88,30 @@ def run(
         report.ok("dev login is off (404)")
 
     stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
-    ws = expect_status(
-        call("POST", "/workspaces", json={"name": f"Smoke test {stamp}"}), 201, "workspace"
-    )["id"]
-    report.ok(f"workspace created ({ws})")
+    owned = expect_status(call("GET", "/workspaces"), 200, "list workspaces")
+    ws = next(
+        (w["id"] for w in owned if w["role"] == "owner" and w["name"].startswith("Smoke test")),
+        None,
+    )
+    if ws is None:
+        ws = expect_status(
+            call("POST", "/workspaces", json={"name": "Smoke test"}), 201, "workspace"
+        )["id"]
+        report.ok(f"workspace created ({ws})")
+    else:
+        report.ok(f"workspace reused ({ws})")
 
     pdf = smoke_pdf()
-    doc = expect_status(
-        call(
-            "POST",
-            f"/workspaces/{ws}/documents",
-            files={"file": (f"smoke-{stamp.replace(':', '')}.pdf", pdf, "application/pdf")},
-        ),
-        201,
-        "upload",
+    uploaded = call(
+        "POST",
+        f"/workspaces/{ws}/documents",
+        files={"file": (f"smoke-{stamp.replace(':', '')}.pdf", pdf, "application/pdf")},
     )
+    if uploaded.status_code == 409:  # left over by an earlier run that stopped half-way
+        doc_id = uploaded.json()["document_id"]
+        doc = expect_status(call("GET", f"/workspaces/{ws}/documents/{doc_id}"), 200, "document")
+    else:
+        doc = expect_status(uploaded, 201, "upload")
     report.ok(f"uploaded a {len(pdf)}-byte PDF")
     deadline = time.monotonic() + index_timeout_s
     while doc["status"] == "ready":

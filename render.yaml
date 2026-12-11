@@ -66,5 +66,8 @@ services:
         value: "8"
       - key: MODEL_THREADS
         value: "1"
+      # Fair use (public demo): every limit has a default in app/core/config.py; override here.
+      - key: GITHUB_MAX_FILES
+        value: "200"
       - key: GITHUB_TOKEN # optional: raises GitHub's limit from 60 to 5,000 calls an hour
         sync: false

@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import UploadFile
 
+from app import limits
 from app.auth.deps import AppSettings, DbSession
 from app.core.errors import (
     ConflictError,
@@ -32,7 +33,7 @@ from app.core.errors import (
 )
 from app.ingestion.extract import clean_filename, detect_media_type
 from app.ingestion.lifecycle import chunk_rows, extract_chunks, purge_document
-from app.models import Chunk, Document, DocumentStatus
+from app.models import Chunk, Document, DocumentStatus, UsageKind
 from app.search import IndexerDep, VectorStoreDep
 from app.storage import StorageDep, document_key
 from app.workspaces.access import MemberAccess, WorkspaceAccess
@@ -94,7 +95,12 @@ class ChunkOut(BaseModel):
     status_code=status.HTTP_201_CREATED,
     response_model=DocumentOut,
     openapi_extra=_UPLOAD_BODY,
-    responses={409: {"description": "The same file is already in this workspace"}},
+    responses={
+        409: {"description": "The same file is already in this workspace"},
+        413: {"description": "Too large, or the owner's storage or passage quota is used"},
+        429: {"description": "Upload rate limit reached (see Retry-After)"},
+        503: {"description": "The demo is full: new uploads are paused"},
+    },
 )
 async def upload_document(
     request: Request,
@@ -110,18 +116,28 @@ async def upload_document(
     The response says ``ready``; indexing then runs in the background (poll the document until
     ``indexed`` or ``failed``).
     """
+    workspace_id = access.workspace.id
+    await limits.check_site_room(db, settings)
+    await limits.consume(db, settings, access.user.id, UsageKind.UPLOAD)
     data, raw_filename = await _read_upload(request, settings.max_upload_bytes)
     filename = clean_filename(raw_filename)
     media_type = detect_media_type(filename, data)
     sha256 = hashlib.sha256(data).hexdigest()
-    workspace_id = access.workspace.id
 
     existing = await _find_by_hash(db, workspace_id, sha256)
     if existing is not None:
         raise _duplicate(existing)
     await _check_workspace_storage(db, workspace_id, len(data), settings.workspace_storage_bytes)
+    owner_id = await limits.workspace_owner(db, workspace_id)
+    await limits.check_storage_quota(
+        db, settings, owner_id=owner_id, is_owner=access.is_owner, new_bytes=len(data)
+    )
 
     extracted, drafts = await extract_chunks(media_type, data, settings)
+    # Two uploads at the same moment can both pass; the overshoot is at most one file each.
+    await limits.check_chunk_quota(
+        db, settings, owner_id=owner_id, is_owner=access.is_owner, new_chunks=len(drafts)
+    )
 
     document_id = uuid.uuid4()
     key = document_key(workspace_id, document_id)
