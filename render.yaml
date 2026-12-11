@@ -27,6 +27,10 @@ services:
         value: "4"
       - key: DB_POOL_SIZE
         value: "3"
+      - key: READY_CHECK_TIMEOUT_S # Neon wakes a sleeping free database in a few seconds
+        value: "10"
+      - key: DB_CONNECT_TIMEOUT_S
+        value: "10"
       - key: QDRANT_URL
         sync: false
       - key: QDRANT_API_KEY
