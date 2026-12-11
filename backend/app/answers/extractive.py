@@ -31,8 +31,20 @@ why will with would you your
 _STOPWORDS = frozenset(_STOPWORD_TEXT.split())
 
 
+def _stem(word: str) -> str:
+    """A rough English stem, so "opens"/"open" and "weekdays"/"weekday" match. Applied to the
+    question and the passage alike, so it only has to be consistent, not correct."""
+    if len(word) <= 3 or word.isdigit():
+        return word
+    for suffix in ("ing", "ed", "es", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3 and not word.endswith("ss"):
+            word = word[: -len(suffix)]
+            break
+    return word[:-1] if len(word) > 3 and word.endswith("e") else word
+
+
 def _content_words(text: str) -> set[str]:
-    return {w for w in _WORD.findall(text.casefold()) if w not in _STOPWORDS}
+    return {_stem(w) for w in _WORD.findall(text.casefold()) if w not in _STOPWORDS}
 
 
 def _shorten(sentence: str) -> str:

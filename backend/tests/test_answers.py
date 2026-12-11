@@ -40,7 +40,7 @@ BACKUP = (
     "Free space on the disk, then run the backup again."
 )
 LEAVE = "Holiday policy: every employee gets twenty five days of paid leave per year."
-WELCOME = "Welcome to Acme. This handbook explains how we work together every day."
+WELCOME = "Welcome to Acme. This handbook explains how we work together as a team."
 
 
 def hit(text: str, *, page: int | None = 1, filename: str = "handbook.pdf") -> SearchHit:
@@ -251,6 +251,21 @@ def test_best_sentence_matches_the_question() -> None:
         "Free space on the disk, then run the backup again."
     )
     assert best_sentence("What does E4021 mean?", BACKUP).startswith("Error code E4021")
+
+
+def test_best_sentence_ignores_word_endings() -> None:
+    # Found by the production smoke test: exact word matching tied these two sentences.
+    passage = (
+        "Office handbook: the Zephyr cafeteria. "
+        "The Zephyr cafeteria opens at 7:30 every weekday morning. "
+        "On Fridays the cafeteria serves free oolong tea."
+    )
+    assert best_sentence("When does the Zephyr cafeteria open on weekdays?", passage) == (
+        "The Zephyr cafeteria opens at 7:30 every weekday morning."
+    )
+    assert best_sentence("Is the cafeteria closing early on Friday?", passage).startswith(
+        "On Fridays"
+    )
 
 
 def test_extractive_answer_cites_top_passages_with_verifiable_quotes() -> None:
