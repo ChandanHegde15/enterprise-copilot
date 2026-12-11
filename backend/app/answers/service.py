@@ -29,6 +29,7 @@ from app.answers.extractive import extractive_answer
 from app.answers.llm import LLMError, LLMProvider
 from app.answers.prompt import PROMPT_VERSION, InvalidAnswerError, build_messages, parse_answer
 from app.core.config import Settings
+from app.core.memory import peak_rss_mb
 from app.models import AnswerStatus
 from app.search.embeddings import Embedder
 from app.search.service import SearchHit, SearchMode, best_dense_score, search
@@ -138,6 +139,7 @@ async def compose_answer(
                 "rejected_citations": len(audit.get("rejected_citations", [])),
                 "evidence_score": audit["evidence_score"],
                 "duration_ms": outcome.latency_ms,
+                "peak_rss_mb": peak_rss_mb(),
             },
         )
         return outcome

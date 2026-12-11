@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.core.memory import peak_rss_mb
 from app.models import Chunk, Document, DocumentStatus
 from app.search.embeddings import Embedder
 from app.search.vector_store import ChunkVectors, VectorStore
@@ -61,6 +62,7 @@ class Indexer:
                     **log_extra,
                     "chunks": count,
                     "duration_ms": round((time.perf_counter() - started) * 1000),
+                    "peak_rss_mb": peak_rss_mb(),
                 },
             )
 

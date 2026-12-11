@@ -115,3 +115,19 @@ def test_docs_hidden_in_production() -> None:
 
 def test_docs_available_locally(client: TestClient) -> None:
     assert client.get("/docs").status_code == 200
+
+
+def test_peak_memory_is_reported_where_the_platform_has_it(monkeypatch) -> None:
+    import sys
+    import types
+
+    from app.core import memory
+
+    fake = types.SimpleNamespace(
+        RUSAGE_SELF=0, getrusage=lambda _who: types.SimpleNamespace(ru_maxrss=409_600)
+    )
+    monkeypatch.setitem(sys.modules, "resource", fake)
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert memory.peak_rss_mb() == 400.0  # Linux: kilobytes
+    monkeypatch.setitem(sys.modules, "resource", None)  # import fails, as on Windows
+    assert memory.peak_rss_mb() is None
