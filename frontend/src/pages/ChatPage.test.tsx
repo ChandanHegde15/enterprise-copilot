@@ -54,6 +54,24 @@ describe('ChatPage', () => {
     expect(screen.queryByTestId('evidence-panel')).not.toBeInTheDocument()
   })
 
+  it('on small screens the history opens in a drawer that closes when a conversation is chosen', async () => {
+    const user = userEvent.setup()
+    askHandlers()
+    server.use(
+      http.get(`${API}/workspaces/:ws/conversations`, () =>
+        HttpResponse.json([{ id: CONV, title: 'How much leave?', created_at: NOW, updated_at: NOW }]),
+      ),
+    )
+    const { router } = renderApp(`/w/${WS}/chat`)
+
+    await user.click(await screen.findByRole('button', { name: 'History' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Your conversations' })
+    await user.click(await within(drawer).findByRole('link', { name: /How much leave\?/ }))
+
+    expect(router.state.location.pathname).toBe(`/w/${WS}/chat/${CONV}`)
+    expect(screen.queryByRole('dialog', { name: 'Your conversations' })).not.toBeInTheDocument()
+  })
+
   it('Shift+Enter adds a line instead of sending', async () => {
     const user = userEvent.setup()
     askHandlers()

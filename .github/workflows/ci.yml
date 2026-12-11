@@ -66,6 +66,21 @@ jobs:
           python -m app.export_openapi ../frontend/openapi.json
           git diff --exit-code -- ../frontend/openapi.json
 
+  secret-scan:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every commit, not just the latest
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: No secrets in the working tree or the history
+        run: python -m scripts.secret_scan
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

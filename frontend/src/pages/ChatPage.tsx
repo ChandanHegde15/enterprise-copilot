@@ -1,4 +1,5 @@
-import { FileText, Loader2, MessageCircleQuestion, RotateCcw } from 'lucide-react'
+import { FileText, History, Loader2, MessageCircleQuestion, RotateCcw, X } from 'lucide-react'
+import { Dialog as RadixDialog } from 'radix-ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
@@ -207,6 +208,50 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
   )
 }
 
+/** Below 1024 px the history list opens as a drawer from a "History" button. */
+function HistoryDrawer({ workspaceId, currentId }: { workspaceId: string; currentId: string | undefined }) {
+  const [open, setOpen] = useState(false)
+  const navigate = useNavigate()
+  // Opening a conversation closes the drawer.
+  const [shownFor, setShownFor] = useState(currentId)
+  if (shownFor !== currentId) {
+    setShownFor(currentId)
+    setOpen(false)
+  }
+
+  return (
+    <RadixDialog.Root open={open} onOpenChange={setOpen}>
+      <RadixDialog.Trigger asChild>
+        <Button size="sm" icon={<History className="size-4" />}>
+          History
+        </Button>
+      </RadixDialog.Trigger>
+      <RadixDialog.Portal>
+        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden" />
+        <RadixDialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-white shadow-2xl focus:outline-none lg:hidden">
+          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+            <RadixDialog.Title className="text-sm font-semibold text-slate-900">Your conversations</RadixDialog.Title>
+            <RadixDialog.Description className="sr-only">Open a past conversation or start a new one</RadixDialog.Description>
+            <RadixDialog.Close className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="Close history">
+              <X className="size-4" />
+            </RadixDialog.Close>
+          </div>
+          <div className="min-h-0 flex-1">
+            <ConversationList
+              workspaceId={workspaceId}
+              currentId={currentId}
+              onNew={() => {
+                setOpen(false)
+                navigate(`/w/${workspaceId}/chat`)
+              }}
+            />
+          </div>
+        </RadixDialog.Content>
+      </RadixDialog.Portal>
+    </RadixDialog.Root>
+  )
+}
+
 export function ChatPage() {
   const { workspace } = useWorkspace()
   const { conversationId } = useParams()
@@ -221,8 +266,13 @@ export function ChatPage() {
           onNew={() => navigate(`/w/${workspace.id}/chat`)}
         />
       </div>
-      <div className="min-w-0 flex-1">
-        <ChatThread key={conversationId ?? 'new'} workspaceId={workspace.id} conversationId={conversationId} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="border-b border-slate-200 bg-white px-4 py-2 lg:hidden">
+          <HistoryDrawer workspaceId={workspace.id} currentId={conversationId} />
+        </div>
+        <div className="min-h-0 flex-1">
+          <ChatThread key={conversationId ?? 'new'} workspaceId={workspace.id} conversationId={conversationId} />
+        </div>
       </div>
     </div>
   )

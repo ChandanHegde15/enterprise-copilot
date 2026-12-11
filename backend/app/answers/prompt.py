@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections.abc import Sequence
 
 from pydantic import AliasChoices, BaseModel, Field, ValidationError
@@ -44,12 +45,24 @@ def evidence_label(index: int) -> str:
     return f"E{index + 1}"
 
 
-_TAG = re.compile(r"<(/?)\s*evidence", re.IGNORECASE)
+# "<", its HTML entities and its full-width form, then an optional "/", then "evidence".
+_TAG = re.compile(r"(<|&lt;|&#0*60;|&#x0*3c;)(\s*/?)\s*evidence", re.IGNORECASE)
+# Zero-width characters that could hide a tag from the pattern (e.g. "</evi​dence>").
+_INVISIBLE = re.compile("[​-‏⁠-⁤﻿­]")
 
 
 def _neutralise(text: str) -> str:
-    """Stop passage text from closing or opening an evidence tag of its own."""
-    return _TAG.sub(lambda m: f"<{m.group(1)}_evidence", text)
+    """Stop passage text from closing or opening an evidence tag (or a chat turn) of its own.
+
+    NFKC turns full-width look-alikes ("＜／ｅｖｉｄｅｎｃｅ＞") into plain ASCII first. It
+    changes nothing the citation checker relies on: the checker compares quotes after the same
+    normalisation.
+    """
+    text = _INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
+    # Chat-template tokens ("<|im_start|>system") must never reach the model's tokenizer whole:
+    # some servers would read them as a real role switch.
+    text = text.replace("<|", "< |").replace("|>", "| >")
+    return _TAG.sub(lambda m: f"{m.group(1)}{m.group(2)}_evidence", text)
 
 
 def _source_line(hit: SearchHit) -> str:

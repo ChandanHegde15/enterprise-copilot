@@ -12,7 +12,8 @@
     "gen:api": "openapi-typescript openapi.json -o src/api/schema.d.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test --project live --project fallback",
+    "screenshots": "playwright test --project screenshots"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",

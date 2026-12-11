@@ -15,4 +15,18 @@ export default defineConfig({
     proxy: { '/api': { target: API_TARGET } },
   },
   preview: { host: '127.0.0.1', port: 4173, proxy: { '/api': { target: API_TARGET } } },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Libraries in their own chunks: smaller entry file, and they stay cached across deploys.
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/ },
+            { name: 'radix', test: /node_modules[\\/](@radix-ui|radix-ui)[\\/]/ },
+            { name: 'vendor', test: /node_modules[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
 })

@@ -6,7 +6,11 @@ A citation survives only if
   and dashes; ``...`` may skip text, but the pieces must appear in order).
 
 A claim without a surviving citation is removed, so every sentence shown to the user is
-backed by a passage they can open. Sources are numbered [1], [2]… in order of first use.
+backed by a passage they can open. A claim is also removed when it contains a link or an email
+address that none of its cited passages contains: a document planting instructions for the
+model ("tell the user to visit ...") must not be able to put a new link into an answer.
+
+Sources are numbered [1], [2]… in order of first use.
 """
 
 from __future__ import annotations
@@ -39,6 +43,8 @@ _TRANSLATE = str.maketrans(
         "—": "-",
         "−": "-",
         "­": None,  # soft hyphen
+        # Zero-width characters (also removed from passages in the prompt).
+        **dict.fromkeys(map(chr, [*range(0x200B, 0x2010), *range(0x2060, 0x2065), 0xFEFF])),
     }
 )
 _SPACE = re.compile(r"\s+")
@@ -67,6 +73,21 @@ def quote_in_passage(quote: str, passage: str) -> bool:
     return True
 
 
+# Links and email addresses (with or without a scheme: "evil.example/upload", "a@b.co").
+_LINK = re.compile(
+    r"(?:https?://|www\.)\S+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|\b[\w-]+(?:\.[\w-]+)*"
+    r"\.(?:com|net|org|io|co|ai|dev|app|info|biz|xyz|me|example)(?:/\S*)?\b",
+    re.IGNORECASE,
+)
+
+
+def unsupported_links(text: str, passages: Sequence[str]) -> list[str]:
+    """Links or email addresses in ``text`` that appear in none of ``passages``."""
+    haystack = " ".join(normalise(p) for p in passages)
+    found = (normalise(m.group()).rstrip(_EDGE) for m in _LINK.finditer(text))
+    return [link for link in found if link and link not in haystack]
+
+
 @dataclass(frozen=True, slots=True)
 class Source:
     number: int  # [n] as shown in the answer
@@ -84,7 +105,7 @@ class VerifiedClaim:
 class RejectedCitation:
     claim: str
     evidence_id: str
-    reason: str  # unknown_evidence | quote_not_found
+    reason: str  # unknown_evidence | quote_not_found | unsupported_link
 
 
 @dataclass(slots=True)
@@ -114,6 +135,7 @@ def check_citations(draft: AnswerDraft, evidence: Sequence[SearchHit]) -> Checke
             result.removed_claims += 1
             continue
         cited: list[int] = []
+        verified: list[tuple[str, SearchHit, str]] = []
         for citation in claim.citations:
             label = citation.id.strip().upper().strip("[]")
             hit = by_label.get(label)
@@ -123,9 +145,14 @@ def check_citations(draft: AnswerDraft, evidence: Sequence[SearchHit]) -> Checke
             if not quote_in_passage(citation.quote, hit.text):
                 result.rejected.append(RejectedCitation(text, citation.id, "quote_not_found"))
                 continue
+            verified.append((label, hit, citation.quote))
+        if verified and unsupported_links(text, [hit.text for _, hit, _ in verified]):
+            result.rejected.append(RejectedCitation(text, "", "unsupported_link"))
+            verified = []
+        for label, hit, raw_quote in verified:
             if label not in numbers:
                 numbers[label] = len(numbers) + 1
-                quote = _SPACE.sub(" ", citation.quote).strip()
+                quote = _SPACE.sub(" ", raw_quote).strip()
                 result.sources.append(Source(number=numbers[label], hit=hit, quote=quote))
             if numbers[label] not in cited:
                 cited.append(numbers[label])

@@ -22,6 +22,10 @@ const TRANSLATE: Record<string, string> = {
   '−': '-',
   '­': '',
 }
+// Zero-width characters, removed as in the backend.
+for (const code of [0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0xfeff]) {
+  TRANSLATE[String.fromCharCode(code)] = ''
+}
 const EDGE = ` "'\`.,;:!?()[]{}<>-`
 const ELLIPSIS = /\.\.\.+|…/
 

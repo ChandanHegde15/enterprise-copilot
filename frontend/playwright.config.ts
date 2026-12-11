@@ -35,6 +35,8 @@ export default defineConfig({
   projects: [
     { name: 'live', testMatch: /live\.spec\.ts/, use: { baseURL: 'http://127.0.0.1:5173' } },
     { name: 'fallback', testMatch: /fallback\.spec\.ts/, use: { baseURL: 'http://127.0.0.1:5174' } },
+    // README screenshots (`npm run screenshots`), not part of `npm run e2e`.
+    { name: 'screenshots', testMatch: /screenshots\.spec\.ts/, use: { baseURL: 'http://127.0.0.1:5173' } },
   ],
   webServer: [
     {
