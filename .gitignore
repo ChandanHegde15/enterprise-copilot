@@ -34,3 +34,6 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Private documents
+*Project_Report*.pdf
