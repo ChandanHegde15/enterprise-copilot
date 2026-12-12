@@ -59,7 +59,69 @@ export function CitationChip({
   )
 }
 
-function Claims({
+interface ClaimLike {
+  text: string
+  sources: number[]
+}
+
+function Chips({
+  sources,
+  byNumber,
+  activeCitation,
+  onOpenCitation,
+}: {
+  sources: number[]
+  byNumber: Map<number, Citation>
+  activeCitation: number | null
+  onOpenCitation: (citation: Citation) => void
+}) {
+  return (
+    <>
+      {sources.map((n) => {
+        const citation = byNumber.get(n)
+        return citation ? (
+          <CitationChip key={n} citation={citation} active={activeCitation === n} onOpen={onOpenCitation} />
+        ) : null
+      })}
+    </>
+  )
+}
+
+/** A generated answer: one point as a sentence, several as a list, each with its sources. */
+export function ClaimList({
+  claims,
+  citations,
+  activeCitation,
+  onOpenCitation,
+}: {
+  claims: ClaimLike[]
+  citations: Citation[]
+  activeCitation: number | null
+  onOpenCitation: (citation: Citation) => void
+}) {
+  const byNumber = new Map(citations.map((c) => [c.number, c]))
+  if (claims.length === 1) {
+    return (
+      <p className="leading-relaxed text-slate-800">
+        {claims[0].text}
+        <Chips sources={claims[0].sources} byNumber={byNumber} activeCitation={activeCitation} onOpenCitation={onOpenCitation} />
+      </p>
+    )
+  }
+  return (
+    <ul data-testid="answer-points" className="list-disc space-y-1.5 pl-5 leading-relaxed text-slate-800 marker:text-accent-500">
+      {claims.map((claim, index) => (
+        <li key={index}>
+          {claim.text}
+          <Chips sources={claim.sources} byNumber={byNumber} activeCitation={activeCitation} onOpenCitation={onOpenCitation} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** A passage-only answer: each quoted sentence as a card with where it comes from. */
+function QuoteCards({
   message,
   activeCitation,
   onOpenCitation,
@@ -70,23 +132,24 @@ function Claims({
 }) {
   const byNumber = new Map(message.citations.map((c) => [c.number, c]))
   return (
-    <div className="space-y-2 leading-relaxed text-slate-800">
-      {message.claims.map((claim, index) => (
-        <p key={index}>
-          {claim.text}
-          {claim.sources.map((n) => {
-            const citation = byNumber.get(n)
-            return citation ? (
-              <CitationChip
-                key={n}
-                citation={citation}
-                active={activeCitation === n}
-                onOpen={onOpenCitation}
-              />
-            ) : null
-          })}
-        </p>
-      ))}
+    <div className="space-y-2">
+      <p className="text-xs font-medium tracking-wide text-slate-500 uppercase">From your documents</p>
+      {message.claims.map((claim, index) => {
+        const source = byNumber.get(claim.sources[0])
+        return (
+          <blockquote
+            key={index}
+            data-testid="quote-card"
+            className="rounded-r-md border-l-4 border-accent-400 bg-slate-50 py-2 pr-3 pl-3"
+          >
+            <p className="leading-relaxed text-slate-800">
+              “{claim.text}”
+              <Chips sources={claim.sources} byNumber={byNumber} activeCitation={activeCitation} onOpenCitation={onOpenCitation} />
+            </p>
+            {source && <footer className="mt-1 text-xs text-slate-500">{citationLocation(source)}</footer>}
+          </blockquote>
+        )
+      })}
     </div>
   )
 }
@@ -218,6 +281,7 @@ function Details({ message }: { message: Message }) {
   const [open, setOpen] = useState(false)
   const rows: [string, string | null | undefined][] = [
     ['Model', message.model],
+    ['Searched for', message.search_query],
     ['Search', message.search_mode],
     ['Time', formatLatency(message.latency_ms)],
     ['Prompt', message.prompt_version],
@@ -292,13 +356,18 @@ export function AnswerView({
           </Notice>
           )}
           {message.claims.length > 0 ? (
-            <Claims message={message} activeCitation={activeCitation} onOpenCitation={onOpenCitation} />
+            <QuoteCards message={message} activeCitation={activeCitation} onOpenCitation={onOpenCitation} />
           ) : (
             <p className="text-sm text-slate-600">{message.content}</p>
           )}
         </>
       ) : message.claims.length > 0 ? (
-        <Claims message={message} activeCitation={activeCitation} onOpenCitation={onOpenCitation} />
+        <ClaimList
+          claims={message.claims}
+          citations={message.citations}
+          activeCitation={activeCitation}
+          onOpenCitation={onOpenCitation}
+        />
       ) : (
         <p className="leading-relaxed text-slate-800">{message.content}</p>
       )}

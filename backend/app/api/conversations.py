@@ -2,27 +2,48 @@
 
 A conversation is private to the member who started it: other members of the workspace, and
 everyone outside it, get the same 404 as for a conversation that does not exist.
+
+A question can be asked two ways with the same checks and the same stored result:
+``POST …/messages`` returns the answer when it is complete; ``POST …/messages/stream`` sends
+server-sent events while it is made (``stage``: searching, writing; ``claim``: each verified
+claim as the model finishes it; then ``done`` with the stored question and answer, or
+``error`` with a problem body). Errors found before the stream starts (unknown conversation,
+rate limit) are ordinary problem responses.
 """
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import uuid
 from collections import defaultdict
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Request, Response, status
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import limits
 from app.answers import LLMDep
-from app.answers.service import compose_answer, retrieve_evidence
+from app.answers.citations import Source, VerifiedClaim
+from app.answers.followup import search_text
+from app.answers.llm import LLMProvider
+from app.answers.service import AnswerOutcome, ClaimCallback, compose_answer, retrieve_evidence
 from app.auth.deps import AppSettings, DbSession
-from app.core.errors import NotFoundError, ServiceUnavailableError, UnprocessableError
+from app.core.config import Settings
+from app.core.errors import (
+    AppError,
+    NotFoundError,
+    ServiceUnavailableError,
+    UnprocessableError,
+)
 from app.models import (
     AnswerStatus,
     Citation,
@@ -113,6 +134,7 @@ class MessageOut(BaseModel):
     search_mode: str | None = None
     latency_ms: int | None = None
     fallback_reason: str | None = None
+    search_query: str | None = None  # what was searched for (differs for a follow-up)
     feedback: int | None = None  # the current user's rating
     created_at: datetime
 
@@ -214,38 +236,220 @@ async def ask(
     settings: AppSettings,
 ) -> AskResponse:
     """Answer a question from the workspace's documents, with verified citations."""
-    workspace_id = access.workspace.id
     conversation = await _own_conversation(db, access, conversation_id)
     await limits.consume(db, settings, access.user.id, UsageKind.QUESTION)
-    asked_at = datetime.now(UTC)
-    try:
-        evidence = await retrieve_evidence(
-            db, embedder, store, settings, workspace_id=workspace_id, question=body.question
-        )
-    except Exception as exc:
-        logger.exception("retrieval failed", extra={"workspace_id": str(workspace_id)})
-        raise ServiceUnavailableError("Search is temporarily unavailable.") from exc
+    turn = await _start_turn(db, conversation, body.question)
+    evidence = await _retrieve(db, embedder, store, settings, turn)
     # Release the database connection while the model is generating (this can take a while).
     await db.commit()
-
-    outcome = await compose_answer(llm, settings, question=body.question, evidence=evidence)
-
-    has_messages = await db.scalar(
-        select(Message.id).where(
-            Message.workspace_id == workspace_id, Message.conversation_id == conversation.id
-        )
+    outcome = await compose_answer(
+        llm,
+        settings,
+        question=body.question,
+        evidence=evidence,
+        search_query=turn.search_query,
+        history=turn.history,
     )
-    if has_messages is None and conversation.title == DEFAULT_TITLE:
-        conversation.title = _title_from(body.question)
-    answered_at = max(datetime.now(UTC), asked_at)
+    return await _save_turn(db, conversation, turn, outcome)
+
+
+@router.post(
+    "/conversations/{conversation_id}/messages/stream",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Server-sent events: stage, claim, then done (an AskResponse) or "
+            "error (a problem body)",
+            "content": {"text/event-stream": {}},
+        },
+        429: {"description": "Question rate limit reached (see Retry-After)"},
+    },
+)
+async def ask_stream(
+    conversation_id: uuid.UUID,
+    body: QuestionIn,
+    request: Request,
+    access: MemberAccess,
+    db: DbSession,
+    embedder: EmbedderDep,
+    store: VectorStoreDep,
+    llm: LLMDep,
+    settings: AppSettings,
+) -> StreamingResponse:
+    """The same answer as ``POST …/messages``, sent as it is made."""
+    conversation = await _own_conversation(db, access, conversation_id)
+    await limits.consume(db, settings, access.user.id, UsageKind.QUESTION)
+    await db.commit()
+    factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    events = _answer_events(
+        factory,
+        conversation_id=conversation.id,
+        workspace_id=access.workspace.id,
+        question=body.question,
+        embedder=embedder,
+        store=store,
+        llm=llm,
+        settings=settings,
+    )
+    return StreamingResponse(
+        events,
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+def _event(name: str, data: Any) -> bytes:
+    return f"event: {name}\ndata: {json.dumps(data, default=str)}\n\n".encode()
+
+
+async def _answer_events(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    conversation_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    question: str,
+    embedder: Any,
+    store: Any,
+    llm: LLMProvider | None,
+    settings: Settings,
+) -> AsyncIterator[bytes]:
+    queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+
+    async def on_claim(claim: VerifiedClaim, sources: list[Source]) -> None:
+        await queue.put(
+            _event(
+                "claim",
+                {
+                    "text": claim.text,
+                    "sources": list(claim.sources),
+                    "citations": [_source_out(s).model_dump(mode="json") for s in sources],
+                },
+            )
+        )
+
+    async def work() -> None:
+        try:
+            async with factory() as db:
+                conversation = await db.scalar(
+                    select(Conversation).where(
+                        Conversation.id == conversation_id,
+                        Conversation.workspace_id == workspace_id,
+                    )
+                )
+                if conversation is None:
+                    raise NotFoundError("Conversation not found.")
+                await queue.put(_event("stage", {"stage": "searching"}))
+                turn = await _start_turn(db, conversation, question)
+                evidence = await _retrieve(db, embedder, store, settings, turn)
+                await db.commit()
+                await queue.put(_event("stage", {"stage": "writing"}))
+                callback: ClaimCallback = on_claim
+                outcome = await compose_answer(
+                    llm,
+                    settings,
+                    question=question,
+                    evidence=evidence,
+                    search_query=turn.search_query,
+                    history=turn.history,
+                    on_claim=callback,
+                )
+                result = await _save_turn(db, conversation, turn, outcome)
+                await queue.put(_event("done", result.model_dump(mode="json")))
+        except AppError as exc:
+            problem = {"status": exc.status_code, "title": exc.title, "detail": exc.detail}
+            await queue.put(_event("error", problem))
+        except Exception:
+            logger.exception("streamed answer failed", extra={"workspace_id": str(workspace_id)})
+            problem = {"status": 500, "detail": "The answer could not be completed."}
+            await queue.put(_event("error", problem))
+        finally:
+            await queue.put(None)
+
+    task = asyncio.create_task(work())
+    try:
+        while (item := await queue.get()) is not None:
+            yield item
+    finally:
+        # The client went away: stop the work (nothing is saved for an unfinished answer).
+        if not task.done():
+            task.cancel()
+
+
+@dataclass(slots=True)
+class _Turn:
+    workspace_id: uuid.UUID
+    question: str
+    search_query: str
+    history: tuple[str, str] | None
+    asked_at: datetime
+    first: bool  # the conversation's first question
+
+
+async def _start_turn(db: AsyncSession, conversation: Conversation, question: str) -> _Turn:
+    """Read the previous turn (for a follow-up) and decide what to search for."""
+    rows = (
+        await db.scalars(
+            select(Message)
+            .where(
+                Message.workspace_id == conversation.workspace_id,
+                Message.conversation_id == conversation.id,
+            )
+            .order_by(Message.created_at.desc())
+            .limit(2)
+        )
+    ).all()
+    previous_q = next((m for m in rows if m.role is MessageRole.USER), None)
+    previous_a = next((m for m in rows if m.role is MessageRole.ASSISTANT), None)
+    previous_search = None
+    history = None
+    if previous_q is not None:
+        audit = (previous_a.audit if previous_a is not None else None) or {}
+        previous_search = audit.get("search_query") or previous_q.content
+        if previous_a is not None and previous_a.status is not AnswerStatus.INSUFFICIENT_EVIDENCE:
+            history = (previous_q.content, previous_a.content)
+    query = search_text(question, previous_search)
+    return _Turn(
+        workspace_id=conversation.workspace_id,
+        question=question,
+        search_query=query,
+        history=history if query != question else None,
+        asked_at=datetime.now(UTC),
+        first=not rows,
+    )
+
+
+async def _retrieve(
+    db: AsyncSession, embedder: Any, store: Any, settings: Settings, turn: _Turn
+) -> Any:
+    try:
+        return await retrieve_evidence(
+            db,
+            embedder,
+            store,
+            settings,
+            workspace_id=turn.workspace_id,
+            question=turn.search_query,
+        )
+    except Exception as exc:
+        logger.exception("retrieval failed", extra={"workspace_id": str(turn.workspace_id)})
+        raise ServiceUnavailableError("Search is temporarily unavailable.") from exc
+
+
+async def _save_turn(
+    db: AsyncSession, conversation: Conversation, turn: _Turn, outcome: AnswerOutcome
+) -> AskResponse:
+    workspace_id = turn.workspace_id
+    if turn.first and conversation.title == DEFAULT_TITLE:
+        conversation.title = _title_from(turn.question)
+    answered_at = max(datetime.now(UTC), turn.asked_at)
     conversation.updated_at = answered_at
 
     question = Message(
         workspace_id=workspace_id,
         conversation_id=conversation.id,
         role=MessageRole.USER,
-        content=body.question,
-        created_at=asked_at,
+        content=turn.question,
+        created_at=turn.asked_at,
     )
     answer = Message(
         workspace_id=workspace_id,
@@ -283,6 +487,19 @@ async def ask(
     return AskResponse(
         question=_message_out(question, [], None),
         answer=_message_out(answer, citations, None),
+    )
+
+
+def _source_out(source: Source) -> CitationOut:
+    hit = source.hit
+    return CitationOut(
+        number=source.number,
+        chunk_id=hit.chunk_id,
+        document_id=hit.document_id,
+        filename=hit.filename,
+        page=hit.page,
+        heading=hit.heading,
+        quote=source.quote,
     )
 
 
@@ -388,6 +605,16 @@ def _message_out(message: Message, citations: list[Citation], rating: int | None
         search_mode=message.search_mode,
         latency_ms=message.latency_ms,
         fallback_reason=message.fallback_reason,
+        search_query=_searched_for(message),
         feedback=rating,
         created_at=message.created_at,
     )
+
+
+def _searched_for(message: Message) -> str | None:
+    """The search text of an answer, shown only when it differs from the question."""
+    if message.role is not MessageRole.ASSISTANT or not message.audit:
+        return None
+    query = message.audit.get("search_query")
+    question = message.audit.get("question")
+    return query if isinstance(query, str) and query != question else None

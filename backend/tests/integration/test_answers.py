@@ -130,7 +130,7 @@ def test_question_returns_a_cited_answer(api: TestClient, llm: FakeLLM) -> None:
     assert citation["chunk_id"] in chunk_ids_of(api, owner, ws, document["id"])
     assert "E4021" in citation["quote"]
     assert answer["model"] == "fake-model"
-    assert answer["prompt_version"] == "v1"
+    assert answer["prompt_version"] == "v2"
     assert answer["search_mode"] == "hybrid"
     assert answer["fallback_reason"] is None
     assert answer["latency_ms"] >= 0
@@ -151,7 +151,7 @@ async def test_answer_is_stored_with_its_audit_trail(
         assert message is not None
         assert (message.model, message.prompt_version, message.search_mode) == (
             "fake-model",
-            "v1",
+            "v2",
             "hybrid",
         )
         assert message.latency_ms is not None

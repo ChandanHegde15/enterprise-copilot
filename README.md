@@ -11,14 +11,16 @@ Ask questions of your company's documents and get answers you can check: every s
 | Requirement | How | Proof |
 |---|---|---|
 | **Answers with proof** (R1) | Hybrid search, then the model answers as short claims, each with a passage ID and a word-for-word quote. A citation checker in code keeps a citation only if the passage was given to the model and the quote is really in it; unverified claims are dropped | [`citations.py`](backend/app/answers/citations.py), [`test_answers.py`](backend/tests/test_answers.py) |
-| **Says "I don't know"** (R2) | If the closest passage is too far from the question, the answer is "not enough evidence" and the model is not called | [`service.py`](backend/app/answers/service.py), e2e test |
+| **Says "I don't know"** (R2) | If the closest passage is too far from the question, the answer is "not enough evidence" and the model is not called; without a model, also when the question's main words are in none of the passages | [`service.py`](backend/app/answers/service.py), answer evaluation ([below](#measured-results)) |
 | **Strict access control** (R3) | Workspaces with owner/member roles. Every SQL query and every vector search filters by workspace; a foreign workspace and a missing one give the same 404 | [`test_isolation.py`](backend/tests/integration/test_isolation.py) covers every workspace route |
 | **Single sign-on** (R4) | Google Sign-In (OIDC with PKCE), server-side sessions in an httpOnly cookie | [`google.py`](backend/app/auth/google.py) |
 | **Connects to where knowledge lives** (R5) | Upload PDF, Word, PowerPoint, Excel, Markdown and text; public GitHub repositories as sources | [`ingestion/`](backend/app/ingestion), [`connectors/`](backend/app/connectors) |
 | **Fresh data** (R6) | Duplicate detection by content hash; GitHub sync by git blob SHA (only changed files re-indexed, removed files leave search) | [`test_sources.py`](backend/tests/integration/test_sources.py) |
 | **Good search on technical text** (R7) | Dense embeddings + BM25 fused with RRF, chosen by a 30-question evaluation ([below](#measured-results)) | [`eval/REPORT.md`](backend/eval/REPORT.md) |
 | **Auditability** (R8) | Each answer stores model, prompt version, search mode, latency, evidence and rejected citations | `messages.audit` |
-| **Works when the model is down** (R9) | Falls back to the best sentences of the top passages, quoted and cited | production runs this way |
+| **Works when the model is down** (R9) | Falls back to whole sentences from the top passages that match the question, quoted and cited, shown as quote cards with file and location | production runs this way; [`extractive.py`](backend/app/answers/extractive.py) |
+| **Answer quality, measured** | 34-question answer evaluation (correct facts, citation validity, wrong refusals, answers to uncovered questions, latency) in both modes; the no-model run is a CI regression gate | [`answer_eval.py`](backend/eval/answer_eval.py) |
+| **Conversations, not single questions** | Follow-ups ("and for part-timers?") are searched together with the previous question, and the model sees the previous turn; answers stream point by point, each point verified before it is shown | [`followup.py`](backend/app/answers/followup.py), [`test_answer_quality_api.py`](backend/tests/integration/test_answer_quality_api.py) |
 | **No data to third-party AI APIs** (R10) | Qwen3 behind an OpenAI-compatible endpoint you host (Ollama locally) | [`llm.py`](backend/app/answers/llm.py) |
 | **Deletion** (R11) | Deleting a document or source removes its rows, vectors and stored file | integration tests |
 | **Fair use on a public site** | Per-owner quotas (workspaces, file storage, passages), hourly per-user limits (429 with "try again in N min"), and a site-wide stop for new content before the free tiers fill up | [`limits.py`](backend/app/limits.py), [`test_limits.py`](backend/tests/integration/test_limits.py) |
@@ -54,6 +56,19 @@ flowchart LR
 
 `hybrid` is the answer default (`ANSWER_SEARCH_MODE`). The cross-encoder reranker changed MRR by -0.032 on this corpus and costs about 2.1 s per query on CPU, so it is off in production.
 <!-- /generated:eval -->
+
+**Answer quality.** Are the answers right, cited and honest?
+
+<!-- generated:answers -->
+34 questions about the [demo workspace](#demo-workspace): 24 answerable, 4 follow-ups asked in the same conversation, 6 the documents do not cover ([questions](backend/eval/answer_questions.json), [raw results](backend/eval/answer_results.json)):
+
+| Mode | Correct | Follow-ups correct | Cited from the right file | Valid citations | Wrong refusals | Answers to uncovered questions | Median latency |
+|---|---|---|---|---|---|---|---|
+| No model (public site) | 28 / 28 | 4 / 4 | 28 / 28 | 100% | 0 | 0 / 6 | 68 ms |
+| Qwen3 (local): `qwen3:4b` | 28 / 28 | 4 / 4 | 28 / 28 | 100% | 0 | 0 / 6 | 7.8 s |
+
+A citation counts as valid only if its quote is found again in the stored passage. The no-model run is a CI gate: `test_answer_quality_eval.py` fails if it falls below [the baseline](backend/eval/answer_baseline.json).
+<!-- /generated:answers -->
 
 **Prompt injection.** Documents that try to instruct the model ([test documents](backend/tests/fixtures/injection)): "ignore previous instructions", fake `<evidence>` tags (plain, full-width, HTML-entity and zero-width variants), a ready-made JSON answer, chat-template tokens (`<|im_start|>system`).
 
@@ -161,7 +176,8 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `DELETE .../documents/{doc}` | Delete the stored file, the vectors, the chunks and the document (uploader or owner) |
 | `POST`, `GET /api/v1/workspaces/{id}/conversations` | Start a conversation (optional `title`); list yours, most recent first |
 | `GET`, `DELETE .../conversations/{conv}` | A conversation with its messages, citations and your feedback; delete it |
-| `POST .../conversations/{conv}/messages` | Ask: `{"question": "..."}`. Returns `status` (`answered`, `insufficient_evidence`, `fallback`), `content` with `[n]` markers, `claims`, `citations` (file, page, heading, quote, chunk) and the audit fields |
+| `POST .../conversations/{conv}/messages` | Ask: `{"question": "..."}`. Returns `status` (`answered`, `insufficient_evidence`, `fallback`), `content` with `[n]` markers, `claims`, `citations` (file, page, heading, quote, chunk), `search_query` (set when a follow-up was searched together with the previous question) and the audit fields |
+| `POST .../conversations/{conv}/messages/stream` | The same answer as server-sent events: `stage` (`searching`, `writing`), `claim` (each verified claim with its citations, as the model finishes it), then `done` (the stored question and answer) or `error` (a problem body). Rate limit and access are checked before the stream starts |
 | `POST /api/v1/workspaces/{id}/messages/{msg}/feedback` | `{"rating": 1}` or `-1`, optional `comment`; sending again replaces your vote |
 | `POST /api/v1/workspaces/{id}/sources` | Add a public GitHub repository: `{"repository": "encode/httpx", "ref": "master", "include_globs": ["docs/**/*.md"]}`. The first sync runs in the background. 409 if it is already a source |
 | `GET .../sources`, `GET .../sources/{src}` | Sources with status, last commit, file count and what the last sync added, changed, removed and skipped |
@@ -189,10 +205,12 @@ Interactive docs: http://127.0.0.1:8000/docs (local only). Errors are RFC 9457 `
 
 1. Hybrid search over the workspace (`ANSWER_SEARCH_MODE`, top `ANSWER_TOP_K` passages).
 2. Evidence check: if the closest passage's cosine similarity is below `MIN_EVIDENCE_SCORE` (0.6), the answer is "insufficient evidence" and the model is not called. In the local check, covered questions scored 0.78–0.83 and unrelated ones 0.41–0.48.
-3. The model (prompt `v1`) sees the passages as `<evidence id="E1">…</evidence>`, is told to treat them as data, and replies in JSON: `{"insufficient_evidence": …, "claims": [{"text": …, "citations": [{"id": "E1", "quote": …}]}]}`.
+3. The model (prompt `v2`) sees the passages as `<evidence id="E1">…</evidence>` (and, for a follow-up, the previous question and answer), is told to treat them as data, and replies in JSON: `{"insufficient_evidence": …, "claims": [{"text": …, "citations": [{"id": "E1", "quote": …}]}]}`.
 4. The citation checker keeps a citation only if its ID was given to the model and its quote occurs in that passage (case, spacing, curly quotes, zero-width characters and `...` tolerated). Claims left without a citation, or adding a link no cited passage contains, are dropped.
-5. If the model is off, unreachable, slow, or returns nothing verifiable, the answer falls back to the best sentences of the top passages, quoted and cited (`status: "fallback"`).
-6. The answer is stored with its model, prompt version, search mode, latency, evidence score, passages considered and rejected citations. Conversations are private to the member who started them.
+5. If the model is off, unreachable, slow, or returns nothing verifiable, the answer falls back to quoted sentences (`status: "fallback"`): whole sentences (a wrapped line is not a sentence end), the best match first, further sentences only if they cover another part of the question or are the best one's context in the same paragraph. If most of the question's words are in none of the passages, the answer is "not enough evidence" instead.
+6. Follow-ups: a question that starts like a continuation ("and…", "what about…"), is a bare topic ("part-timers?") or is short and refers back ("does that…") is searched together with the previous search text. A rule, not a model call, so it also works without a model.
+7. Streaming: the reply is read as it is written; each claim object is checked as soon as it is complete and shown, while the whole reply is still checked and stored at the end.
+8. The answer is stored with its model, prompt version, search mode, latency, evidence score, passages considered and rejected citations. Conversations are private to the member who started them.
 
 ## Deployment
 

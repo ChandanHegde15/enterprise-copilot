@@ -68,6 +68,9 @@ ROUTES: dict[tuple[str, str], dict[str, Any]] = {
     ("POST", f"{WS}/conversations/{{conversation_id}}/messages"): {
         "json": {"question": "When does Project Falcon launch?"}
     },
+    ("POST", f"{WS}/conversations/{{conversation_id}}/messages/stream"): {
+        "json": {"question": "When does Project Falcon launch?"}
+    },
     ("POST", f"{WS}/messages/{{message_id}}/feedback"): {"json": {"rating": -1}},
 }
 

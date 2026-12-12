@@ -185,3 +185,84 @@ export function uploadDocument(
     xhr.send(form)
   })
 }
+
+/** A verified claim sent while the answer is being written. */
+export interface StreamClaim {
+  text: string
+  sources: number[]
+  citations: Citation[]
+}
+
+export type AskStage = 'searching' | 'writing'
+
+export interface AskStreamHandlers {
+  onStage?: (stage: AskStage) => void
+  onClaim?: (claim: StreamClaim) => void
+}
+
+/**
+ * Ask a question through `POST …/messages/stream` (server-sent events): stages and verified
+ * claims arrive while the answer is made; resolves with the stored question and answer.
+ * Errors before the stream starts (404, 429) and `error` events become an `ApiError`.
+ */
+export async function askStream(
+  path: string,
+  question: string,
+  handlers: AskStreamHandlers = {},
+  signal?: AbortSignal,
+): Promise<AskResponse> {
+  let response: Response
+  try {
+    response = await fetch(`/api/v1${path}`, {
+      method: 'POST',
+      signal,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      body: JSON.stringify({ question }),
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error
+    throw new ApiError(0, {})
+  }
+  if (!response.ok) {
+    const problem = await toProblem(response)
+    if (response.status === 401) unauthorizedHandler?.()
+    throw new ApiError(response.status, problem)
+  }
+  if (!response.body) throw new ApiError(0, { detail: 'The answer stream could not be read.' })
+
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  let result: AskResponse | null = null
+  const handle = (block: string) => {
+    let name = 'message'
+    const data: string[] = []
+    for (const line of block.split('\n')) {
+      if (line.startsWith('event:')) name = line.slice(6).trim()
+      else if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+    }
+    if (data.length === 0) return
+    const payload: unknown = JSON.parse(data.join('\n'))
+    if (name === 'stage') handlers.onStage?.((payload as { stage: AskStage }).stage)
+    else if (name === 'claim') handlers.onClaim?.(payload as StreamClaim)
+    else if (name === 'done') result = payload as AskResponse
+    else if (name === 'error') {
+      const problem = payload as Problem
+      throw new ApiError(problem.status ?? 500, problem)
+    }
+  }
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (value) buffer += value.replace(/\r\n/g, '\n')
+    let end = buffer.indexOf('\n\n')
+    while (end >= 0) {
+      handle(buffer.slice(0, end))
+      buffer = buffer.slice(end + 2)
+      end = buffer.indexOf('\n\n')
+    }
+    if (done) break
+  }
+  if (buffer.trim()) handle(buffer)
+  if (result === null) throw new ApiError(0, { detail: 'The answer stopped before it was complete. Try again.' })
+  return result
+}

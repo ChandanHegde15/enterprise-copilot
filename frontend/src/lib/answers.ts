@@ -4,7 +4,7 @@
 export function fallbackExplanation(reason: string | null | undefined): string {
   switch (reason) {
     case 'llm_disabled':
-      return 'This server answers with the passages from your documents that best match the question, quoted and cited. It does not generate text.'
+      return 'No AI model runs on this server, so these are the sentences from your documents that best match the question, quoted word for word.'
     case 'model_timeout':
       return 'The language model took too long to reply (it may be starting up), so here are the best matching passages.'
     case 'model_unreachable':
@@ -28,6 +28,8 @@ export function insufficientExplanation(reason: string | null | undefined): stri
       return 'Nothing in this workspace is indexed yet. Add documents on the Sources & documents page.'
     case 'weak_evidence':
       return 'No passage in this workspace’s documents is close enough to the question.'
+    case 'no_matching_passage':
+      return 'Your documents do not mention the main words of this question.'
     case 'model_declined':
     case 'model_no_answer':
       return 'The passages found do not actually answer the question.'

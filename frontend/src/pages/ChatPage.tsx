@@ -3,9 +3,9 @@ import { Dialog as RadixDialog } from 'radix-ui'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { ApiError, type Citation } from '../api/client'
+import { ApiError, type AskStage, type Citation, type StreamClaim } from '../api/client'
 import { useAsk, useConversation, useDocuments } from '../api/hooks'
-import { AnswerView } from '../components/chat/AnswerView'
+import { AnswerView, ClaimList } from '../components/chat/AnswerView'
 import { Composer } from '../components/chat/Composer'
 import { ConversationList } from '../components/chat/ConversationList'
 import { EvidencePanel } from '../components/chat/EvidencePanel'
@@ -44,19 +44,32 @@ function Question({ text, muted = false }: { text: string; muted?: boolean }) {
   )
 }
 
-function Thinking() {
+interface Pending {
+  question: string
+  stage: AskStage
+  claims: StreamClaim[]
+}
+
+/** The answer while it is made: the stage, then each verified point as the model finishes it. */
+function Thinking({ pending, onOpenCitation }: { pending: Pending; onOpenCitation: (citation: Citation) => void }) {
   const seconds = useElapsed(true)
+  const citations = [...new Map(pending.claims.flatMap((c) => c.citations).map((c) => [c.number, c])).values()]
+  const label =
+    pending.stage === 'searching'
+      ? 'Searching your documents…'
+      : seconds < 25 || pending.claims.length > 0
+        ? 'Writing an answer from the passages found…'
+        : 'Still working: the model may be starting up. If it is unavailable, matching passages are shown instead.'
   return (
-    <div role="status" aria-live="polite" className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600 shadow-sm">
-      <Loader2 className="size-4 animate-spin text-accent-600" aria-hidden />
-      <span>
-        {seconds < 3
-          ? 'Searching your documents…'
-          : seconds < 25
-            ? 'Writing an answer from the passages found…'
-            : 'Still working: the model may be starting up. If it is unavailable, matching passages are shown instead.'}
-      </span>
-      <span className="ml-auto tabular-nums text-xs text-slate-400">{seconds} s</span>
+    <div className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm" data-testid="answer-in-progress">
+      {pending.claims.length > 0 && (
+        <ClaimList claims={pending.claims} citations={citations} activeCitation={null} onOpenCitation={onOpenCitation} />
+      )}
+      <div role="status" aria-live="polite" className="flex items-center gap-2.5 text-sm text-slate-600">
+        <Loader2 className="size-4 animate-spin text-accent-600" aria-hidden />
+        <span>{label}</span>
+        <span className="ml-auto tabular-nums text-xs text-slate-400">{seconds} s</span>
+      </div>
     </div>
   )
 }
@@ -100,7 +113,7 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
   const ask = useAsk(workspaceId)
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
-  const [pending, setPending] = useState<string | null>(null)
+  const [pending, setPending] = useState<Pending | null>(null)
   const [failed, setFailed] = useState<{ question: string; message: string; limited: boolean } | null>(null)
   const [opened, setOpened] = useState<Opened | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
@@ -110,14 +123,19 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' })
-  }, [messages.length, pending, failed])
+  }, [messages.length, pending?.claims.length, pending?.stage, failed])
 
   const send = (question: string) => {
-    setPending(question)
+    setPending({ question, stage: 'searching', claims: [] })
     setFailed(null)
     setDraft('')
     ask.mutate(
-      { conversationId, question },
+      {
+        conversationId,
+        question,
+        onStage: (stage) => setPending((p) => (p ? { ...p, stage } : p)),
+        onClaim: (claim) => setPending((p) => (p ? { ...p, claims: [...p.claims, claim] } : p)),
+      },
       {
         onSuccess: (result) => {
           setPending(null)
@@ -175,8 +193,11 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
               )}
               {pending && (
                 <>
-                  <Question text={pending} />
-                  <Thinking />
+                  <Question text={pending.question} />
+                  <Thinking
+                    pending={pending}
+                    onOpenCitation={(citation) => setOpened({ messageId: 'pending', citation })}
+                  />
                 </>
               )}
               {failed && (

@@ -1,10 +1,10 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { delay, http, HttpResponse } from 'msw'
+import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
 import { CONV, citation, document, message, NOW, passage, WS } from '../test/fixtures'
-import { API, problem } from '../test/handlers'
+import { API, problem, sse } from '../test/handlers'
 import { renderApp } from '../test/render'
 import { server } from '../test/server'
 
@@ -16,9 +16,17 @@ function askHandlers() {
     http.post(`${API}/workspaces/:ws/conversations`, () =>
       HttpResponse.json({ id: CONV, title: 'New conversation', created_at: NOW, updated_at: NOW }, { status: 201 }),
     ),
-    http.post(`${API}/workspaces/:ws/conversations/:id/messages`, async () => {
-      await delay(150)
-      return HttpResponse.json({ question, answer: message() }, { status: 201 })
+    http.post(`${API}/workspaces/:ws/conversations/:id/messages/stream`, () => {
+      const answer = message()
+      return sse(
+        [
+          ['stage', { stage: 'searching' }],
+          ['stage', { stage: 'writing' }],
+          ['claim', { ...answer.claims[0], citations: answer.citations }],
+          ['done', { question, answer }],
+        ],
+        120,
+      )
     }),
     http.get(`${API}/workspaces/:ws/conversations/:id`, () =>
       HttpResponse.json({ id: CONV, title: 'How much leave?', created_at: NOW, updated_at: NOW, messages: [question, message()] }),
@@ -38,6 +46,10 @@ describe('ChatPage', () => {
     // Optimistic question and progress indicator while the answer is generated.
     expect(screen.getByTestId('question')).toHaveTextContent('How much leave?')
     expect(screen.getByText('Searching your documents…')).toBeInTheDocument()
+    expect(await screen.findByText('Writing an answer from the passages found…')).toBeInTheDocument()
+    // A verified point shows before the answer is complete.
+    const progress = await screen.findByTestId('answer-in-progress')
+    expect(await within(progress).findByText('Employees get twenty-five days of paid leave.')).toBeInTheDocument()
 
     const answer = await screen.findByTestId('answer')
     expect(answer).toHaveAttribute('data-status', 'answered')
@@ -86,8 +98,11 @@ describe('ChatPage', () => {
     const user = userEvent.setup()
     askHandlers()
     server.use(
-      http.post(`${API}/workspaces/:ws/conversations/:id/messages`, () =>
-        problem(503, 'Search is temporarily unavailable.'),
+      http.post(`${API}/workspaces/:ws/conversations/:id/messages/stream`, () =>
+        sse([
+          ['stage', { stage: 'searching' }],
+          ['error', { status: 503, title: 'Service unavailable', detail: 'Search is temporarily unavailable.' }],
+        ]),
       ),
     )
     renderApp(`/w/${WS}/chat`)
@@ -100,7 +115,7 @@ describe('ChatPage', () => {
     const user = userEvent.setup()
     askHandlers()
     server.use(
-      http.post(`${API}/workspaces/:ws/conversations/:id/messages`, () =>
+      http.post(`${API}/workspaces/:ws/conversations/:id/messages/stream`, () =>
         problem(429, 'You have asked 30 questions in the last hour, the limit for this demo. Try again in 12 min.'),
       ),
     )

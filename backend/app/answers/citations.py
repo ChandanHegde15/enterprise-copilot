@@ -20,7 +20,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from app.answers.prompt import AnswerDraft, evidence_label
+from app.answers.prompt import AnswerDraft, DraftClaim, evidence_label
 from app.search.service import SearchHit
 
 MIN_QUOTE_CHARS = 10  # shorter quotes ("the disk") prove nothing
@@ -124,21 +124,32 @@ def render_claims(claims: Sequence[VerifiedClaim]) -> str:
     return " ".join(f"{c.text} " + "".join(f"[{n}]" for n in c.sources) for c in claims)
 
 
-def check_citations(draft: AnswerDraft, evidence: Sequence[SearchHit]) -> CheckedAnswer:
-    by_label = {evidence_label(i): hit for i, hit in enumerate(evidence)}
-    result = CheckedAnswer()
-    numbers: dict[str, int] = {}  # evidence label -> source number
+class CitationChecker:
+    """Checks claims one at a time (as a streamed reply arrives), numbering sources in order of
+    first use. :func:`check_citations` runs it over a whole reply."""
 
-    for claim in draft.claims[:MAX_CLAIMS]:
+    def __init__(self, evidence: Sequence[SearchHit]) -> None:
+        self._by_label = {evidence_label(i): hit for i, hit in enumerate(evidence)}
+        self._numbers: dict[str, int] = {}  # evidence label -> source number
+        self._seen = 0
+        self.result = CheckedAnswer()
+
+    def add(self, claim: DraftClaim) -> VerifiedClaim | None:
+        """The verified claim, or None if it was removed (no citation survived)."""
+        result = self.result
+        self._seen += 1
+        if self._seen > MAX_CLAIMS:
+            result.removed_claims += 1
+            return None
         text = _SPACE.sub(" ", claim.text).strip()[:MAX_CLAIM_CHARS]
         if not text:
             result.removed_claims += 1
-            continue
+            return None
         cited: list[int] = []
         verified: list[tuple[str, SearchHit, str]] = []
         for citation in claim.citations:
             label = citation.id.strip().upper().strip("[]")
-            hit = by_label.get(label)
+            hit = self._by_label.get(label)
             if hit is None:
                 result.rejected.append(RejectedCitation(text, citation.id, "unknown_evidence"))
                 continue
@@ -150,15 +161,25 @@ def check_citations(draft: AnswerDraft, evidence: Sequence[SearchHit]) -> Checke
             result.rejected.append(RejectedCitation(text, "", "unsupported_link"))
             verified = []
         for label, hit, raw_quote in verified:
-            if label not in numbers:
-                numbers[label] = len(numbers) + 1
+            if label not in self._numbers:
+                self._numbers[label] = len(self._numbers) + 1
                 quote = _SPACE.sub(" ", raw_quote).strip()
-                result.sources.append(Source(number=numbers[label], hit=hit, quote=quote))
-            if numbers[label] not in cited:
-                cited.append(numbers[label])
-        if cited:
-            result.claims.append(VerifiedClaim(text=text, sources=tuple(cited)))
-        else:
+                result.sources.append(Source(number=self._numbers[label], hit=hit, quote=quote))
+            if self._numbers[label] not in cited:
+                cited.append(self._numbers[label])
+        if not cited:
             result.removed_claims += 1
-    result.removed_claims += max(0, len(draft.claims) - MAX_CLAIMS)
-    return result
+            return None
+        verified_claim = VerifiedClaim(text=text, sources=tuple(cited))
+        result.claims.append(verified_claim)
+        return verified_claim
+
+    def source(self, number: int) -> Source:
+        return self.result.sources[number - 1]
+
+
+def check_citations(draft: AnswerDraft, evidence: Sequence[SearchHit]) -> CheckedAnswer:
+    checker = CitationChecker(evidence)
+    for claim in draft.claims:
+        checker.add(claim)
+    return checker.result

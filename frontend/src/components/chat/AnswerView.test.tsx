@@ -61,6 +61,44 @@ describe('AnswerView', () => {
     expect(screen.getByRole('button', { name: /^Source 1:/ })).toBeInTheDocument()
   })
 
+  it('shows an answer with several points as a list', () => {
+    renderAnswer({
+      claims: [
+        { text: 'Employees get twenty-five days of paid leave.', sources: [1] },
+        { text: 'Unused days can be carried over.', sources: [1] },
+      ],
+    })
+    const points = screen.getByTestId('answer-points')
+    expect(points.querySelectorAll('li')).toHaveLength(2)
+    expect(points).toHaveTextContent('Unused days can be carried over.')
+  })
+
+  it('shows a passage-only answer as quote cards with where each quote comes from', () => {
+    renderAnswer({ status: 'fallback', model: 'extractive', fallback_reason: 'llm_disabled' })
+    expect(screen.getByText('From your documents')).toBeInTheDocument()
+    const card = screen.getByTestId('quote-card')
+    expect(card).toHaveTextContent('“Employees get twenty-five days of paid leave.”')
+    expect(card).toHaveTextContent('handbook.pdf · page 2 · Policies')
+  })
+
+  it('explains a question the documents do not mention', () => {
+    renderAnswer({
+      status: 'insufficient_evidence',
+      claims: [],
+      citations: [],
+      fallback_reason: 'no_matching_passage',
+    })
+    expect(screen.getByText(/do not mention the main words/)).toBeInTheDocument()
+  })
+
+  it('shows what was searched for a follow-up question in the details', async () => {
+    const user = userEvent.setup()
+    renderAnswer({ search_query: 'How much leave? and for part-timers?' })
+    await user.click(screen.getByRole('button', { name: 'Details' }))
+    expect(screen.getByText('Searched for')).toBeInTheDocument()
+    expect(screen.getByText('How much leave? and for part-timers?')).toBeInTheDocument()
+  })
+
   it('marks a citation whose document was deleted', () => {
     renderAnswer({ citations: [{ ...citation, chunk_id: null, document_id: null }] })
     expect(screen.getByText('(document deleted)')).toBeInTheDocument()

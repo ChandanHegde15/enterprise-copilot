@@ -1588,6 +1588,69 @@
         }
       }
     },
+    "/api/v1/workspaces/{workspace_id}/conversations/{conversation_id}/messages/stream": {
+      "post": {
+        "tags": [
+          "conversations"
+        ],
+        "summary": "Ask Stream",
+        "description": "The same answer as ``POST \u2026/messages``, sent as it is made.",
+        "operationId": "ask_stream_api_v1_workspaces__workspace_id__conversations__conversation_id__messages_stream_post",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-sent events: stage, claim, then done (an AskResponse) or error (a problem body)",
+            "content": {
+              "text/event-stream": {}
+            }
+          },
+          "429": {
+            "description": "Question rate limit reached (see Retry-After)"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/messages/{message_id}/feedback": {
       "post": {
         "tags": [
@@ -2326,6 +2389,17 @@
               }
             ],
             "title": "Fallback Reason"
+          },
+          "search_query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Query"
           },
           "feedback": {
             "anyOf": [

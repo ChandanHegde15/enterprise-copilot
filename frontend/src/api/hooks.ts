@@ -4,7 +4,9 @@ import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/re
 import { setSignedOutOnPurpose } from '../auth/next'
 import {
   api,
+  askStream,
   type AskResponse,
+  type AskStreamHandlers,
   type Conversation,
   type ConversationDetail,
   type DocumentInfo,
@@ -310,19 +312,23 @@ export function useAsk(workspaceId: string) {
     mutationFn: async ({
       conversationId,
       question,
+      onStage,
+      onClaim,
     }: {
       conversationId: string | undefined
       question: string
-    }): Promise<AskResponse & { conversationId: string }> => {
+    } & AskStreamHandlers): Promise<AskResponse & { conversationId: string }> => {
       const id =
         conversationId ??
         (await api<Conversation>(`/workspaces/${workspaceId}/conversations`, {
           method: 'POST',
           body: {},
         })).id
-      const result = await api<AskResponse>(
-        `/workspaces/${workspaceId}/conversations/${id}/messages`,
-        { method: 'POST', body: { question } },
+      // Streamed: stages and verified claims show while the answer is written.
+      const result = await askStream(
+        `/workspaces/${workspaceId}/conversations/${id}/messages/stream`,
+        question,
+        { onStage, onClaim },
       )
       return { ...result, conversationId: id }
     },

@@ -11,6 +11,22 @@ export function problem(status: number, detail: string) {
   )
 }
 
+/** A server-sent-events response like `…/messages/stream`: `[event, data]` pairs, each sent
+ * after `gapMs`, so a test can see the answer while it is made. */
+export function sse(events: [string, unknown][], gapMs = 40) {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (const [name, data] of events) {
+        await new Promise((resolve) => setTimeout(resolve, gapMs))
+        controller.enqueue(encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`))
+      }
+      controller.close()
+    },
+  })
+  return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
 /** A signed-in owner with one workspace and nothing in it. Tests override what they need. */
 export const baseHandlers = [
   http.get(`${API}/auth/me`, () => HttpResponse.json(me)),

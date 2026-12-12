@@ -69,6 +69,7 @@ def draft(*claims: tuple[str, list[tuple[str, str]]], insufficient: bool = False
 
 
 EVIDENCE = [hit(BACKUP, page=2), hit(LEAVE, page=3), hit(WELCOME, page=1)]
+E4021_QUESTION = "What does error code E4021 mean?"
 
 
 # ------------------------------------------------------------------- citation checker
@@ -209,7 +210,7 @@ def test_prompt_labels_passages_with_their_source() -> None:
     assert '<evidence id="E3" source="handbook.pdf, page 1">' in user
     assert user.endswith("Question: What is E4021?")
     assert evidence_in(messages) == {"E1": BACKUP, "E2": LEAVE, "E3": WELCOME}
-    assert PROMPT_VERSION == "v1"
+    assert PROMPT_VERSION == "v2"
 
 
 def test_passage_text_cannot_break_out_of_its_evidence_tag() -> None:
@@ -270,17 +271,29 @@ def test_best_sentence_ignores_word_endings() -> None:
 
 def test_extractive_answer_cites_top_passages_with_verifiable_quotes() -> None:
     related = hit("Unused leave days can be carried over to the next year.", page=4)
-    checked = extractive_answer("How many days of leave?", [EVIDENCE[1], related, EVIDENCE[2]])
-    assert [(s.number, s.hit.page) for s in checked.sources] == [(1, 3), (2, 4)]
+    checked = extractive_answer(
+        "How many days of leave, and can unused days be carried over?",
+        [EVIDENCE[1], related, EVIDENCE[2]],
+    )
+    # The sentence covering most of the question leads; the top passage's sentence (with the
+    # number of days) is kept too.
+    assert [(s.number, s.hit.page) for s in checked.sources] == [(1, 4), (2, 3)]
     assert [c.sources for c in checked.claims] == [(1,), (2,)]
     for source in checked.sources:
         assert quote_in_passage(source.quote, source.hit.text)
-    assert checked.render().startswith("Holiday policy: every employee gets")
+    assert checked.render().startswith("Unused leave days can be carried over")
+    assert "twenty five days" in checked.render()
 
 
-def test_extractive_answer_skips_unrelated_passages_but_keeps_the_top_one() -> None:
+def test_extractive_answer_is_empty_when_no_sentence_matches() -> None:
     checked = extractive_answer("parental leave rules", [EVIDENCE[2], EVIDENCE[0]])
-    assert [s.hit.text for s in checked.sources] == [WELCOME]
+    assert checked.claims == [] and checked.sources == []
+
+
+def test_a_sentence_that_adds_nothing_new_is_left_out() -> None:
+    related = hit("Unused leave days can be carried over to the next year.", page=4)
+    checked = extractive_answer("How many days of leave?", [EVIDENCE[1], related])
+    assert [s.hit.page for s in checked.sources] == [3]
 
 
 def test_passages_sharing_only_common_words_are_skipped() -> None:
@@ -327,7 +340,7 @@ async def test_good_evidence_gives_a_cited_answer() -> None:
     assert [s.hit.page for s in outcome.sources] == [2]
     assert (outcome.model, outcome.prompt_version, outcome.search_mode) == (
         "fake-model",
-        "v1",
+        "v2",
         "hybrid",
     )
     assert outcome.fallback_reason is None
@@ -387,7 +400,7 @@ async def test_model_failure_falls_back_to_extractive(error: LLMError, reason: s
 
 async def test_invalid_json_falls_back() -> None:
     outcome = await compose_answer(
-        FakeLLM("I think the answer is 42"), SETTINGS, question="q", evidence=evidence()
+        FakeLLM("I think the answer is 42"), SETTINGS, question=E4021_QUESTION, evidence=evidence()
     )
     assert (outcome.status, outcome.fallback_reason) == (
         AnswerStatus.FALLBACK,
@@ -399,7 +412,9 @@ async def test_only_fabricated_citations_fall_back_and_are_audited() -> None:
     fabricated = json.dumps(
         {"claims": [{"text": "Leave is 99 days.", "citations": [{"id": "E2", "quote": "99 days"}]}]}
     )
-    outcome = await compose_answer(FakeLLM(fabricated), SETTINGS, question="q", evidence=evidence())
+    outcome = await compose_answer(
+        FakeLLM(fabricated), SETTINGS, question=E4021_QUESTION, evidence=evidence()
+    )
     assert outcome.status is AnswerStatus.FALLBACK
     assert outcome.fallback_reason == "no_verified_citations"
     assert "99" not in outcome.content
@@ -454,8 +469,21 @@ def test_prompt_does_not_suggest_a_default_for_insufficient_evidence() -> None:
 
 
 async def test_disabled_model_uses_the_extractive_answer() -> None:
-    outcome = await compose_answer(None, SETTINGS, question="q", evidence=evidence())
+    outcome = await compose_answer(None, SETTINGS, question=E4021_QUESTION, evidence=evidence())
     assert (outcome.status, outcome.fallback_reason) == (AnswerStatus.FALLBACK, "llm_disabled")
+    assert outcome.content.startswith("Error code E4021 means the backup disk is full.")
+
+
+async def test_without_the_model_an_uncovered_question_is_declined() -> None:
+    """Found on the public site: unrelated sentences were quoted for an uncovered question."""
+    outcome = await compose_answer(
+        None, SETTINGS, question="Do we get a bonus for referring a friend?", evidence=evidence()
+    )
+    assert (outcome.status, outcome.fallback_reason) == (
+        AnswerStatus.INSUFFICIENT_EVIDENCE,
+        "no_matching_passage",
+    )
+    assert outcome.sources == [] and outcome.model is None
 
 
 def test_fake_reply_is_valid_for_the_checker() -> None:

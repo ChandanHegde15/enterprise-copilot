@@ -5,7 +5,9 @@ README.md are replaced:
 
 - ``eval``: retrieval evaluation, from ``eval/results.json`` (``python -m eval.run_eval``);
 - ``injection``: live prompt-injection check, from ``eval/injection_results.json``
-  (``python -m scripts.injection_check``).
+  (``python -m scripts.injection_check``);
+- ``answers``: answer-quality evaluation, from ``eval/answer_results.json``
+  (``python -m eval.answer_eval``).
 
 Run from ``backend/``: ``.venv/Scripts/python -m eval.readme_numbers`` (``--check`` only
 compares; the unit test ``tests/test_readme_numbers.py`` does the same).
@@ -26,6 +28,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 README = BACKEND.parent / "README.md"
 EVAL_RESULTS = BACKEND / "eval" / "results.json"
 INJECTION_RESULTS = BACKEND / "eval" / "injection_results.json"
+ANSWER_RESULTS = BACKEND / "eval" / "answer_results.json"
 MODES = ["dense", "bm25", "hybrid", "hybrid_rerank"]
 
 
@@ -86,9 +89,46 @@ def injection_block(report: dict[str, Any]) -> str:
     )
 
 
+def answers_block(results: dict[str, Any]) -> str:
+    modes = results["modes"]
+    labels = {"none": "No model (public site)", "qwen": "Qwen3 (local)"}
+    first = next(iter(modes.values()))["summary"]
+    lines = [
+        f"{first['questions']} questions about the [demo workspace](#demo-workspace): "
+        f"{first['answerable'] - first['follow_ups']} answerable, {first['follow_ups']} follow-ups "
+        f"asked in the same conversation, {first['unanswerable']} the documents do not cover "
+        "([questions](backend/eval/answer_questions.json), "
+        "[raw results](backend/eval/answer_results.json)):",
+        "",
+        "| Mode | Correct | Follow-ups correct | Cited from the right file | Valid citations "
+        "| Wrong refusals | Answers to uncovered questions | Median latency |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for key in ("none", "qwen"):
+        if key not in modes:
+            continue
+        m = modes[key]["summary"]
+        name = labels[key] if not modes[key]["model"] else f"{labels[key]}: `{modes[key]['model']}`"
+        lines.append(
+            f"| {name} | {m['correct']} / {m['answerable']} "
+            f"| {m['correct_follow_ups']} / {m['follow_ups']} "
+            f"| {m['right_source']} / {m['answerable']} | {m['citation_validity']:.0%} "
+            f"| {m['wrong_refusals']} | {m['wrong_answers']} / {m['unanswerable']} "
+            f"| {_latency(m['median_latency_ms'])} |"
+        )
+    lines += [
+        "",
+        "A citation counts as valid only if its quote is found again in the stored passage. "
+        "The no-model run is a CI gate: `test_answer_quality_eval.py` fails if it falls below "
+        "[the baseline](backend/eval/answer_baseline.json).",
+    ]
+    return "\n".join(lines)
+
+
 BLOCKS: dict[str, tuple[Path, Callable[[dict[str, Any]], str]]] = {
     "eval": (EVAL_RESULTS, eval_block),
     "injection": (INJECTION_RESULTS, injection_block),
+    "answers": (ANSWER_RESULTS, answers_block),
 }
 
 

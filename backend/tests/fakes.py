@@ -7,7 +7,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 
 from app.connectors.github import GitHubError, RepoFile, RepoInfo, Snapshot, git_blob_sha
 from app.search.embeddings import SparseVector
@@ -92,6 +92,9 @@ def cite_first_passage(messages: list[dict[str, str]]) -> str:
     )
 
 
+STREAM_PIECE_CHARS = 7
+
+
 class FakeLLM:
     """Records every chat and replies with ``reply`` (a string, or a function of the chat)."""
 
@@ -105,6 +108,7 @@ class FakeLLM:
         self.reply = reply
         self.error = error
         self.calls: list[list[dict[str, str]]] = []
+        self.streamed = 0  # replies sent through stream_json
         self._model = model
 
     @property
@@ -116,6 +120,13 @@ class FakeLLM:
         if self.error is not None:
             raise self.error
         return self.reply(messages) if callable(self.reply) else self.reply
+
+    async def stream_json(self, messages: list[dict[str, str]]) -> AsyncIterator[str]:
+        """The same reply in small pieces, as a streaming model server sends it."""
+        reply = await self.complete_json(messages)
+        self.streamed += 1
+        for start in range(0, len(reply), STREAM_PIECE_CHARS):
+            yield reply[start : start + STREAM_PIECE_CHARS]
 
     async def close(self) -> None:
         return None

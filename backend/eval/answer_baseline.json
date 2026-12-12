@@ -1,0 +1,15 @@
+{
+  "questions": 34,
+  "answerable": 28,
+  "unanswerable": 6,
+  "correct": 28,
+  "correct_follow_ups": 4,
+  "follow_ups": 4,
+  "right_source": 28,
+  "citation_validity": 1.0,
+  "citations": 28,
+  "wrong_refusals": 0,
+  "wrong_answers": 0,
+  "median_latency_ms": 68,
+  "p90_latency_ms": 78
+}
