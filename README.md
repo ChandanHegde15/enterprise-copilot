@@ -48,6 +48,7 @@ The public site has no GPU, so by default answers are the best matching sentence
    $env:OLLAMA_ORIGINS="https://enterprise-copilotai.vercel.app"; ollama serve
    ```
    (Running the app locally on `127.0.0.1`? Skip this step: Ollama already allows it.)
+   If you see `bind: Only one usage of each socket address`, Ollama is still running in the tray (Windows starts it at sign-in). Quit it, or use another port: add `OLLAMA_HOST=127.0.0.1:11435` (PowerShell: `$env:OLLAMA_HOST="127.0.0.1:11435";`) before `ollama serve`, and enter `http://127.0.0.1:11435` as the server address in step 3.
 3. In **Answer model**, choose **My local model**, keep `http://127.0.0.1:11434` and `qwen3:4b`, click **Test connection**, then **Save**. If Chrome or Edge asks whether the site may access devices on your local network, allow it. (Safari does not let a secure site call `http://127.0.0.1`; use Chrome, Edge or Firefox.)
 4. Ask a question: the answer appears point by point as your model writes it, and each point is shown only once its quote is found in the passages.
 
