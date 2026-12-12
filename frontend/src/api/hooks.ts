@@ -27,6 +27,8 @@ import {
   type WorkspaceUpdate,
   type WorkspaceCreate,
   type ProfileUpdate,
+  type MemberAdd,
+  type MemberRole,
 } from './client'
 import { askWithBrowserModel, type BrowserAskHandlers } from '../lib/askWithBrowserModel'
 import { forgetApiKey, getModelSettings } from '../lib/modelSettings'
@@ -195,6 +197,32 @@ export function useRemoveMember(workspaceId: string, myId: string) {
   })
 }
 
+export function useChangeRole(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ userId, role }: { userId: string; role: MemberRole }) =>
+      api<Member>(`/workspaces/${workspaceId}/members/${userId}`, { method: 'PATCH', body: { role } }),
+    onSuccess: (member) =>
+      client.setQueryData<Member[]>(keys.members(workspaceId), (old) =>
+        old?.map((m) => (m.user_id === member.user_id ? member : m)),
+      ),
+  })
+}
+
+/** Hand the workspace over: the new owner gets every right, you stay on as an admin. */
+export function useTransferOwnership(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api<Member[]>(`/workspaces/${workspaceId}/transfer`, { method: 'POST', body: { user_id: userId } }),
+    onSuccess: (members) => {
+      client.setQueryData(keys.members(workspaceId), members)
+      // Your own role in this workspace changed.
+      void client.invalidateQueries({ queryKey: keys.workspaces })
+    },
+  })
+}
+
 // --------------------------------------------------------------------------- invitations
 
 export function useInvites(workspaceId: string, enabled: boolean) {
@@ -253,8 +281,7 @@ export function useMembers(workspaceId: string) {
 export function useAddMember(workspaceId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (email: string) =>
-      api<Member>(`/workspaces/${workspaceId}/members`, { method: 'POST', body: { email } }),
+    mutationFn: (body: MemberAdd) => api<Member>(`/workspaces/${workspaceId}/members`, { method: 'POST', body }),
     onSuccess: (member) => {
       client.setQueryData<Member[]>(keys.members(workspaceId), (old) => [...(old ?? []), member])
     },

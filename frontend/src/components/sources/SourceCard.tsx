@@ -15,7 +15,7 @@ import { toast } from 'sonner'
 import type { Source, SyncSummary } from '../../api/client'
 import { useDeleteSource, useSyncSource, useUpdateSource } from '../../api/hooks'
 import { formatDateTime, formatDue, formatRelative, plural } from '../../lib/format'
-import { useWorkspace } from '../workspace'
+import { useWorkspace, VIEWER_REASON } from '../workspace'
 import { Badge, Button, ConfirmDialog, ExplainedDisabled, Switch, Tooltip } from '../ui'
 import { EditSourceDialog } from './SourceDialogs'
 
@@ -118,7 +118,7 @@ export function SyncDiff({ summary }: { summary: SyncSummary }) {
 }
 
 export function SourceCard({ workspaceId, source }: { workspaceId: string; source: Source }) {
-  const { me, isOwner } = useWorkspace()
+  const { me, isAdmin, canContribute } = useWorkspace()
   const sync = useSyncSource(workspaceId)
   const remove = useDeleteSource(workspaceId)
   const update = useUpdateSource(workspaceId)
@@ -126,9 +126,11 @@ export function SourceCard({ workspaceId, source }: { workspaceId: string; sourc
   const [confirming, setConfirming] = useState(false)
 
   const syncing = source.status === 'syncing'
-  const mayManage = isOwner || source.created_by === me.id
+  const mayManage = canContribute && (isAdmin || source.created_by === me.id)
   const summary = isSummary(source.last_sync) ? source.last_sync : null
-  const manageReason = 'Only the member who added this repository or the workspace owner can change it.'
+  const manageReason = canContribute
+    ? 'Only the member who added this repository, an admin or the owner can change it.'
+    : VIEWER_REASON
   const busyReason = 'Wait for the sync to finish.'
 
   const onSync = () =>
@@ -160,6 +162,7 @@ export function SourceCard({ workspaceId, source }: { workspaceId: string; sourc
     )
 
   const guarded = (button: ReactElement, needsManager: boolean) => {
+    if (!canContribute) return <ExplainedDisabled reason={VIEWER_REASON}>{button}</ExplainedDisabled>
     if (needsManager && !mayManage) return <ExplainedDisabled reason={manageReason}>{button}</ExplainedDisabled>
     if (syncing) return <ExplainedDisabled reason={busyReason}>{button}</ExplainedDisabled>
     return button
@@ -211,7 +214,7 @@ export function SourceCard({ workspaceId, source }: { workspaceId: string; sourc
               icon={<RefreshCw className="size-3.5" />}
               onClick={onSync}
               loading={sync.isPending}
-              disabled={syncing}
+              disabled={syncing || !canContribute}
             >
               {source.status === 'failed' ? 'Retry sync' : 'Sync now'}
             </Button>,

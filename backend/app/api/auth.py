@@ -37,6 +37,7 @@ class UserOut(BaseModel):
     name: str | None
     avatar_url: str | None
     organization: str | None = None
+    job_title: str | None = None
 
     @classmethod
     def of(cls, user: User) -> UserOut:
@@ -46,6 +47,7 @@ class UserOut(BaseModel):
             name=user.name,
             avatar_url=user.avatar_url,
             organization=user.organization,
+            job_title=user.job_title,
         )
 
 
@@ -59,8 +61,9 @@ class ProfileUpdate(BaseModel):
 
     name: str | None = Field(default=None, max_length=200)
     organization: str | None = Field(default=None, max_length=120)
+    job_title: str | None = Field(default=None, max_length=80)
 
-    @field_validator("name", "organization")
+    @field_validator("name", "organization", "job_title")
     @classmethod
     def _strip(cls, value: str | None) -> str | None:
         return None if value is None else value.strip()
@@ -192,7 +195,7 @@ async def me(user: CurrentUser) -> UserOut:
 
 @router.patch("/me", response_model=UserOut)
 async def update_me(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> UserOut:
-    """Set your name and organization (shown to the members of your workspaces)."""
+    """Set your name, organization and job title (shown to the members of your workspaces)."""
     row = await db.scalar(select(User).where(User.id == user.id))
     if row is None:  # pragma: no cover - the session's user exists
         raise NotFoundError()
@@ -200,6 +203,8 @@ async def update_me(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> Us
         row.name = blank_to_none(body.name)
     if body.organization is not None:
         row.organization = blank_to_none(body.organization)
+    if body.job_title is not None:
+        row.job_title = blank_to_none(body.job_title)
     await db.commit()
     await db.refresh(row)
     return UserOut.of(row)

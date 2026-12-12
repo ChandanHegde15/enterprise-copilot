@@ -6,7 +6,7 @@ import type { DocumentInfo, Source } from '../../api/client'
 import { useDeleteDocument, useReindexDocument } from '../../api/hooks'
 import { cn } from '../../lib/cn'
 import { formatBytes, formatDateTime, formatRelative, plural } from '../../lib/format'
-import { useWorkspace } from '../workspace'
+import { useWorkspace, VIEWER_REASON } from '../workspace'
 import { Badge, Button, ConfirmDialog, ExplainedDisabled, Tooltip } from '../ui'
 
 export function DocumentStatusBadge({ document }: { document: DocumentInfo }) {
@@ -128,13 +128,13 @@ function DocumentRow({
   document: DocumentInfo
   repository: string | undefined
 }) {
-  const { me, isOwner } = useWorkspace()
+  const { me, isAdmin, canContribute } = useWorkspace()
   const reindex = useReindexDocument(workspaceId)
   const remove = useDeleteDocument(workspaceId)
   const [confirming, setConfirming] = useState(false)
 
   const synced = document.source_id !== null
-  const mayDelete = isOwner || document.uploaded_by === me.id
+  const mayDelete = canContribute && (isAdmin || document.uploaded_by === me.id)
   const details = [
     document.page_count !== null ? plural(document.page_count, 'page') : null,
     document.status === 'indexed' || document.chunk_count > 0 ? plural(document.chunk_count, 'passage') : null,
@@ -176,7 +176,13 @@ function DocumentRow({
     )
   } else if (!mayDelete) {
     deleteButton = (
-      <ExplainedDisabled reason="Only the person who uploaded this file or the workspace owner can delete it.">
+      <ExplainedDisabled
+        reason={
+          canContribute
+            ? 'Only the person who uploaded this file, an admin or the owner can delete it.'
+            : VIEWER_REASON
+        }
+      >
         {deleteButton}
       </ExplainedDisabled>
     )
@@ -220,7 +226,14 @@ function DocumentRow({
       <td className="px-4 py-3">
         <div className="flex items-center justify-end gap-1">
           {document.status === 'failed' && (
-            <Button size="sm" icon={<RotateCcw className="size-3.5" />} onClick={onRetry} loading={reindex.isPending}>
+            <Button
+              size="sm"
+              icon={<RotateCcw className="size-3.5" />}
+              onClick={onRetry}
+              loading={reindex.isPending}
+              disabled={!canContribute}
+              title={canContribute ? undefined : VIEWER_REASON}
+            >
               Retry
             </Button>
           )}

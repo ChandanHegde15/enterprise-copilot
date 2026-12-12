@@ -131,6 +131,8 @@ export function AppShell() {
     workspace,
     me: me.data,
     isOwner: workspace.role === 'owner',
+    isAdmin: workspace.role === 'owner' || workspace.role === 'admin',
+    canContribute: workspace.role !== 'viewer',
   }
 
   const switcher = (

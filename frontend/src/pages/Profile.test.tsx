@@ -66,7 +66,7 @@ describe('profile, organization and workspace names', () => {
     await user.type(name, 'Olivia O.')
     await user.type(screen.getByLabelText('Your organization'), 'Initech')
     await user.click(screen.getByRole('button', { name: 'Save profile' }))
-    await waitFor(() => expect(sent).toEqual({ name: 'Olivia O.', organization: 'Initech' }))
+    await waitFor(() => expect(sent).toEqual({ name: 'Olivia O.', organization: 'Initech', job_title: '' }))
     expect(await screen.findByText('Initech')).toBeInTheDocument()
   })
 

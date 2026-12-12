@@ -56,7 +56,7 @@ test('login → upload → ask → citation opens the passage', async ({ page })
   await expect(page.getByText('Your questions will appear here')).toBeVisible()
 })
 
-test('owner adds a member; the member cannot add others', async ({ page, browser }) => {
+test('owner adds a viewer who can only read, then makes them an admin', async ({ page, browser }) => {
   const memberEmail = uniqueEmail('e2e.member')
   const memberContext = await browser.newContext({ baseURL: 'http://127.0.0.1:5173' })
   const memberPage = await memberContext.newPage()
@@ -67,18 +67,30 @@ test('owner adds a member; the member cannot add others', async ({ page, browser
   await page.getByRole('link', { name: 'Members' }).click()
 
   // Someone who never signed in: the server's message is shown.
-  await page.getByLabel('Add a member by email').fill(uniqueEmail('e2e.nobody'))
-  await page.getByRole('button', { name: 'Add member' }).click()
+  await page.getByLabel('Add someone by email').fill(uniqueEmail('e2e.nobody'))
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByText('No user with this email has signed in yet')).toBeVisible()
 
-  await page.getByLabel('Add a member by email').fill(memberEmail)
-  await page.getByRole('button', { name: 'Add member' }).click()
+  await page.getByLabel('Add someone by email').fill(memberEmail)
+  await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('viewer')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
   await expect(page.getByTestId('member-row')).toHaveCount(2)
 
+  // A viewer reads and asks, but cannot upload or manage people.
+  await memberPage.goto(`/w/${workspaceId}/sources`)
+  await expect(memberPage.getByText(/You are a viewer here/)).toBeVisible()
+  await expect(memberPage.getByTestId('dropzone')).toHaveCount(0)
   await memberPage.goto(`/w/${workspaceId}/members`)
-  await expect(memberPage.getByText(/Only the workspace owner .* can add members/)).toBeVisible()
+  await expect(memberPage.getByText(/Only the owner .* or an admin can add people/)).toBeVisible()
+  await expect(memberPage.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0)
+
+  // The owner makes them an admin: they can now add people, but owner-only settings stay locked.
+  await page.getByRole('combobox', { name: `Role of ${memberEmail}` }).selectOption('admin')
+  await expect(page.getByText(/is now admin/)).toBeVisible()
+  await memberPage.reload()
+  await expect(memberPage.getByLabel('Add someone by email')).toBeVisible()
   await expect(memberPage.getByRole('switch', { name: /own cloud API keys/ })).toBeDisabled()
-  await expect(memberPage.getByRole('button', { name: 'Add member' })).toHaveCount(0)
+  await expect(memberPage.getByRole('button', { name: 'Delete workspace' })).toHaveCount(0)
   await memberContext.close()
 })
 

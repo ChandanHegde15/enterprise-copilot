@@ -43,8 +43,18 @@ from app.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 
 
 class WorkspaceRole(enum.StrEnum):
+    """What a person may do in one workspace (they can have another role elsewhere).
+
+    owner: everything, including deleting the workspace and handing it over (one per workspace).
+    admin: manages members, invitation links, sources and documents; cannot delete the workspace.
+    member: reads, asks, uploads documents and adds sources.
+    viewer: reads and asks only.
+    """
+
     OWNER = "owner"
+    ADMIN = "admin"
     MEMBER = "member"
+    VIEWER = "viewer"
 
 
 class DocumentStatus(enum.StrEnum):
@@ -95,6 +105,8 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_platform_admin: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
     # The person's company or team, from their profile (not the name of any workspace).
     organization: Mapped[str | None] = mapped_column(String(120))
+    # A job title such as "Team captain" (shown to others; gives no permissions).
+    job_title: Mapped[str | None] = mapped_column(String(80))
 
     memberships: Mapped[list[WorkspaceMember]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
@@ -140,16 +152,7 @@ class WorkspaceMember(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
-    role: Mapped[WorkspaceRole] = mapped_column(
-        Enum(
-            WorkspaceRole,
-            name="workspace_role",
-            native_enum=False,
-            create_constraint=True,
-            length=16,
-            values_callable=lambda roles: [r.value for r in roles],
-        )
-    )
+    role: Mapped[WorkspaceRole] = mapped_column(_str_enum(WorkspaceRole, "workspace_role"))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -278,6 +281,12 @@ class WorkspaceInvite(UUIDPrimaryKeyMixin, Base):
         ForeignKey("users.id", ondelete="SET NULL")
     )
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # The role the link gives: member or viewer.
+    role: Mapped[WorkspaceRole] = mapped_column(
+        _str_enum(WorkspaceRole, "workspace_role"),
+        default=WorkspaceRole.MEMBER,
+        server_default=text("'member'"),
+    )
     max_uses: Mapped[int] = mapped_column(Integer)
     use_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

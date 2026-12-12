@@ -132,7 +132,7 @@ export interface paths {
         head?: never;
         /**
          * Update Me
-         * @description Set your name and organization (shown to the members of your workspaces).
+         * @description Set your name, organization and job title (shown to the members of your workspaces).
          */
         patch: operations["update_me_api_v1_auth_me_patch"];
         trace?: never;
@@ -193,7 +193,8 @@ export interface paths {
         head?: never;
         /**
          * Update Workspace
-         * @description Rename the workspace or change its settings (owner only).
+         * @description Rename the workspace or change its organization (owner or admin); whether members may
+         *     use cloud models is the owner's decision.
          */
         patch: operations["update_workspace_api_v1_workspaces__workspace_id__patch"];
         trace?: never;
@@ -208,7 +209,10 @@ export interface paths {
         /** List Members */
         get: operations["list_members_api_v1_workspaces__workspace_id__members_get"];
         put?: never;
-        /** Add Member */
+        /**
+         * Add Member
+         * @description Add someone who has signed in once (owner or admin; only the owner makes admins).
+         */
         post: operations["add_member_api_v1_workspaces__workspace_id__members_post"];
         delete?: never;
         options?: never;
@@ -228,12 +232,40 @@ export interface paths {
         post?: never;
         /**
          * Remove Member
-         * @description The owner removes a member, or a member leaves (removes themselves).
+         * @description The owner or an admin removes someone, or a member leaves (removes themselves).
+         *
+         *     Admins remove members and viewers; only the owner removes an admin.
          *
          *     Their conversations in this workspace are deleted with the membership (they were private
          *     to them). Documents and sources they added stay: they belong to the workspace.
          */
         delete: operations["remove_member_api_v1_workspaces__workspace_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change Member Role
+         * @description Change someone's role. The owner gives any role; an admin switches members and viewers.
+         *     Nobody changes their own role (the owner hands the workspace over instead).
+         */
+        patch: operations["change_member_role_api_v1_workspaces__workspace_id__members__user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Transfer Ownership
+         * @description Hand the workspace over to another member (owner only). The new owner gets every right
+         *     and the workspace counts in their quota; the previous owner stays on as an admin.
+         */
+        post: operations["transfer_ownership_api_v1_workspaces__workspace_id__transfer_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -248,7 +280,7 @@ export interface paths {
         };
         /**
          * List Invites
-         * @description The links that still work (owner only). Tokens are never shown again.
+         * @description The links that still work (owner or admin). Tokens are never shown again.
          */
         get: operations["list_invites_api_v1_workspaces__workspace_id__invites_get"];
         put?: never;
@@ -272,7 +304,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Invite
-         * @description Turn a link off at once (owner only).
+         * @description Turn a link off at once (owner or admin).
          */
         delete: operations["delete_invite_api_v1_workspaces__workspace_id__invites__invite_id__delete"];
         options?: never;
@@ -311,7 +343,7 @@ export interface paths {
         put?: never;
         /**
          * Accept Invite
-         * @description Join the workspace as a member. Opening a link again later is harmless.
+         * @description Join the workspace with the link's role (member or viewer). Opening it again is harmless.
          */
         post: operations["accept_invite_api_v1_invites_accept_post"];
         delete?: never;
@@ -900,6 +932,12 @@ export interface components {
              * @default 10
              */
             max_uses: number;
+            /**
+             * Role
+             * @default member
+             * @enum {string}
+             */
+            role: "member" | "viewer";
         };
         /** InviteCreated */
         InviteCreated: {
@@ -908,6 +946,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            role: components["schemas"]["WorkspaceRole"];
             /** Max Uses */
             max_uses: number;
             /** Use Count */
@@ -937,6 +976,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            role: components["schemas"]["WorkspaceRole"];
             /** Max Uses */
             max_uses: number;
             /** Use Count */
@@ -965,6 +1005,7 @@ export interface components {
             workspace_name: string;
             /** Invited By */
             invited_by: string | null;
+            role: components["schemas"]["WorkspaceRole"];
             /** Already Member */
             already_member: boolean;
             /**
@@ -997,6 +1038,12 @@ export interface components {
         MemberAdd: {
             /** Email */
             email: string;
+            /**
+             * Role
+             * @default member
+             * @enum {string}
+             */
+            role: "admin" | "member" | "viewer";
         };
         /** MemberOut */
         MemberOut: {
@@ -1017,6 +1064,16 @@ export interface components {
             joined_at: string;
             /** Organization */
             organization?: string | null;
+            /** Job Title */
+            job_title?: string | null;
+        };
+        /** MemberRoleUpdate */
+        MemberRoleUpdate: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "admin" | "member" | "viewer";
         };
         /** MessageOut */
         MessageOut: {
@@ -1071,6 +1128,14 @@ export interface components {
             /** Limit */
             limit: number;
         };
+        /** OwnershipTransfer */
+        OwnershipTransfer: {
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
         /**
          * PassageOut
          * @description One chunk with the chunks around it, for showing a citation in context.
@@ -1123,6 +1188,8 @@ export interface components {
             name?: string | null;
             /** Organization */
             organization?: string | null;
+            /** Job Title */
+            job_title?: string | null;
         };
         /** PromptMessage */
         PromptMessage: {
@@ -1321,6 +1388,8 @@ export interface components {
             avatar_url: string | null;
             /** Organization */
             organization?: string | null;
+            /** Job Title */
+            job_title?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1367,9 +1436,15 @@ export interface components {
         };
         /**
          * WorkspaceRole
+         * @description What a person may do in one workspace (they can have another role elsewhere).
+         *
+         *     owner: everything, including deleting the workspace and handing it over (one per workspace).
+         *     admin: manages members, invitation links, sources and documents; cannot delete the workspace.
+         *     member: reads, asks, uploads documents and adds sources.
+         *     viewer: reads and asks only.
          * @enum {string}
          */
-        WorkspaceRole: "owner" | "member";
+        WorkspaceRole: "owner" | "admin" | "member" | "viewer";
         /**
          * WorkspaceUpdate
          * @description Owner settings; fields left out are kept.
@@ -1871,7 +1946,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Only the owner can remove other members */
+            /** @description Only the owner or an admin can remove other members */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1880,6 +1955,105 @@ export interface operations {
             };
             /** @description The owner cannot leave their own workspace */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_member_role_api_v1_workspaces__workspace_id__members__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemberRoleUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Not allowed to give or change this role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The owner's role changes only by handing the workspace over */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    transfer_ownership_api_v1_workspaces__workspace_id__transfer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnershipTransfer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"][];
+                };
+            };
+            /** @description Only the owner can hand the workspace over */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The new owner is not a member of the workspace */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

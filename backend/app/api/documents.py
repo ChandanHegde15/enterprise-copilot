@@ -116,6 +116,7 @@ async def upload_document(
     The response says ``ready``; indexing then runs in the background (poll the document until
     ``indexed`` or ``failed``).
     """
+    access.require_contributor()
     workspace_id = access.workspace.id
     await limits.check_site_room(db, settings)
     await limits.consume(db, settings, access.user.id, UsageKind.UPLOAD)
@@ -289,6 +290,7 @@ async def reindex_document(
     background: BackgroundTasks,
 ) -> Document:
     """Index the document again (for example after ``failed``). Safe to repeat."""
+    access.require_contributor()
     document = await _get_document(db, access, document_id)
     document.status = DocumentStatus.READY
     document.error = None
@@ -317,8 +319,10 @@ async def delete_document(
             "or delete the source.",
             extra={"source_id": str(document.source_id)},
         )
-    if document.uploaded_by != access.user.id and not access.is_owner:
-        raise ForbiddenError("Only the uploader or the workspace owner can delete this document.")
+    if not access.can_contribute or (
+        document.uploaded_by != access.user.id and not access.is_admin
+    ):
+        raise ForbiddenError("Only the uploader, an admin or the owner can delete this document.")
     await purge_document(
         db,
         storage,

@@ -1,8 +1,8 @@
-import { FileText, GitBranch, Plus } from 'lucide-react'
+import { Eye, FileText, GitBranch, Plus } from 'lucide-react'
 import { useState } from 'react'
 
 import { useDocuments, useSources, useUsage } from '../api/hooks'
-import { useWorkspace } from '../components/workspace'
+import { useWorkspace, VIEWER_REASON } from '../components/workspace'
 import { DocumentsTable } from '../components/sources/DocumentsTable'
 import { SourceCard } from '../components/sources/SourceCard'
 import { AddSourceDialog } from '../components/sources/SourceDialogs'
@@ -11,7 +11,7 @@ import { UsageBar } from '../components/sources/UsageBar'
 import { Button, EmptyState, ErrorNotice, ExplainedDisabled, Skeleton } from '../components/ui'
 
 export function SourcesPage() {
-  const { workspace } = useWorkspace()
+  const { workspace, canContribute } = useWorkspace()
   const documents = useDocuments(workspace.id)
   const sources = useSources(workspace.id)
   const usage = useUsage()
@@ -23,7 +23,7 @@ export function SourcesPage() {
       size="sm"
       icon={<Plus className="size-4" />}
       onClick={() => setAdding(true)}
-      disabled={sourcesFull}
+      disabled={sourcesFull || !canContribute}
     >
       Add GitHub repository
     </Button>
@@ -41,7 +41,15 @@ export function SourcesPage() {
 
       <UsageBar isOwner={workspace.role === 'owner'} />
 
-      <UploadPanel workspaceId={workspace.id} />
+      {canContribute ? (
+        <UploadPanel workspaceId={workspace.id} />
+      ) : (
+        <p className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
+          <Eye className="size-4 shrink-0 text-slate-400" aria-hidden />
+          You are a viewer here: you can read every document and ask questions. Ask an admin or the
+          owner if you need to add files.
+        </p>
+      )}
 
       <section aria-labelledby="sources-heading" className="space-y-3">
         <div className="flex items-center justify-between">
@@ -51,7 +59,9 @@ export function SourcesPage() {
             </h2>
             <p className="text-xs text-slate-500">Public GitHub repositories, synced by commit.</p>
           </div>
-          {sourcesFull ? (
+          {!canContribute ? (
+            <ExplainedDisabled reason={VIEWER_REASON}>{addButton}</ExplainedDisabled>
+          ) : sourcesFull ? (
             <ExplainedDisabled
               reason={`A workspace can have up to ${maxSources} repositories in this demo. Delete one to add another.`}
             >

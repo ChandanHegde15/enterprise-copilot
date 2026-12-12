@@ -1,4 +1,4 @@
-import { Check, Cloud, Copy, Crown, Link2, LogOut, Trash2, UserMinus, UserPlus, Users } from 'lucide-react'
+import { Check, Cloud, Copy, Crown, KeyRound, Link2, LogOut, Trash2, UserMinus, UserPlus, Users } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -6,28 +6,34 @@ import { toast } from 'sonner'
 import type { InviteCreated, Member, Workspace } from '../api/client'
 import {
   useAddMember,
+  useChangeRole,
   useCreateInvite,
   useDeleteInvite,
   useDeleteWorkspace,
   useInvites,
   useMembers,
   useRemoveMember,
+  useTransferOwnership,
   useUpdateWorkspace,
 } from '../api/hooks'
 import { Badge, Button, ConfirmDialog, Dialog, ErrorNotice, Field, Skeleton } from '../components/ui'
 import { useWorkspace } from '../components/workspace'
 import { cn } from '../lib/cn'
 import { formatDateTime, formatRelative, inviteLink } from '../lib/format'
+import { assignableRoles, mayManage, ROLE_HELP, ROLE_LABEL, type Role } from '../lib/roles'
 
-function AddMemberForm({ workspaceId }: { workspaceId: string }) {
+const SELECT = 'rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900'
+
+function AddMemberForm({ workspaceId, myRole }: { workspaceId: string; myRole: Role }) {
   const add = useAddMember(workspaceId)
   const [email, setEmail] = useState('')
+  const [role, setRole] = useState<Role>('member')
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
-    add.mutate(email.trim(), {
+    add.mutate({ email: email.trim(), role: role as 'admin' | 'member' | 'viewer' }, {
       onSuccess: (member) => {
-        toast.success(`${member.name ?? member.email} can now use this workspace`)
+        toast.success(`${member.name ?? member.email} joined as ${ROLE_LABEL[member.role].toLowerCase()}`)
         setEmail('')
       },
     })
@@ -38,7 +44,7 @@ function AddMemberForm({ workspaceId }: { workspaceId: string }) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <Field
           className="flex-1"
-          label="Add a member by email"
+          label="Add someone by email"
           type="email"
           required
           placeholder="colleague@company.com"
@@ -47,9 +53,19 @@ function AddMemberForm({ workspaceId }: { workspaceId: string }) {
             setEmail(e.target.value)
             if (add.isError) add.reset()
           }}
-          hint="They must have signed in to Enterprise Copilot once. Members can read, upload and ask; only you manage members."
+          hint="They must have signed in to Enterprise Copilot once."
           error={add.isError ? add.error.message : null}
         />
+        <label className="flex flex-col gap-1 text-sm font-medium text-slate-700">
+          Role
+          <select className={SELECT} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            {assignableRoles(myRole).map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABEL[r]}
+              </option>
+            ))}
+          </select>
+        </label>
         <Button
           type="submit"
           variant="primary"
@@ -58,7 +74,7 @@ function AddMemberForm({ workspaceId }: { workspaceId: string }) {
           loading={add.isPending}
           disabled={!email.trim()}
         >
-          Add member
+          Add
         </Button>
       </div>
     </form>
@@ -68,19 +84,20 @@ function AddMemberForm({ workspaceId }: { workspaceId: string }) {
 const EXPIRY_CHOICES = [1, 7, 30]
 const USE_CHOICES = [1, 10, 100]
 
-/** Owner: links anyone signed in can use to join, without being added by email first. */
+/** Owner or admin: links anyone signed in can use to join, without being added by email first. */
 function InviteLinks({ workspaceId }: { workspaceId: string }) {
   const invites = useInvites(workspaceId, true)
   const create = useCreateInvite(workspaceId)
   const remove = useDeleteInvite(workspaceId)
   const [days, setDays] = useState(7)
   const [uses, setUses] = useState(10)
+  const [linkRole, setLinkRole] = useState<'member' | 'viewer'>('member')
   const [fresh, setFresh] = useState<InviteCreated | null>(null)
   const [copied, setCopied] = useState(false)
 
   const onCreate = () =>
     create.mutate(
-      { expires_in_days: days, max_uses: uses },
+      { expires_in_days: days, max_uses: uses, role: linkRole },
       {
         onSuccess: (created) => {
           setFresh(created)
@@ -100,7 +117,7 @@ function InviteLinks({ workspaceId }: { workspaceId: string }) {
     }
   }
 
-  const select = 'rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900'
+  const select = SELECT
   return (
     <section aria-labelledby="invite-links" className="rounded-lg border border-slate-200 bg-white p-4">
       <div className="flex items-start gap-3">
@@ -111,11 +128,18 @@ function InviteLinks({ workspaceId }: { workspaceId: string }) {
               Invite with a link
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              Anyone who signs in with the link joins as a member, even if they have never used Enterprise Copilot. Share it only
+              Anyone who signs in with the link joins with the role you choose, even if they have never used Enterprise Copilot. Share it only
               with people you trust, and delete it when you no longer need it.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3 text-sm">
+            <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
+              Joins as
+              <select className={select} value={linkRole} onChange={(e) => setLinkRole(e.target.value as 'member' | 'viewer')}>
+                <option value="member">Member</option>
+                <option value="viewer">Viewer</option>
+              </select>
+            </label>
             <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
               Expires after
               <select className={select} value={days} onChange={(e) => setDays(Number(e.target.value))}>
@@ -166,7 +190,7 @@ function InviteLinks({ workspaceId }: { workspaceId: string }) {
               {invites.data.map((invite) => (
                 <li key={invite.id} data-testid="invite-row" className="flex items-center gap-3 px-3 py-2 text-xs text-slate-600">
                   <span className="flex-1">
-                    Created {formatRelative(invite.created_at)} · used {invite.use_count} of {invite.max_uses} · expires{' '}
+                    {ROLE_LABEL[invite.role]} link · created {formatRelative(invite.created_at)} · used {invite.use_count} of {invite.max_uses} · expires{' '}
                     <span title={formatDateTime(invite.expires_at)}>{formatRelative(invite.expires_at)}</span>
                   </span>
                   <Button
@@ -195,7 +219,7 @@ function InviteLinks({ workspaceId }: { workspaceId: string }) {
   )
 }
 
-/** Owner: the workspace's own name and the organization it belongs to. */
+/** Owner or admin: the workspace's own name and the organization it belongs to. */
 function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
   const update = useUpdateWorkspace(workspace.id)
   const [name, setName] = useState(workspace.name)
@@ -304,13 +328,85 @@ function DeleteWorkspace({ workspace }: { workspace: Workspace }) {
   )
 }
 
-/** Owner: remove a member. A member: leave the workspace. */
-function MemberAction({ workspace, member, meId, isOwner }: { workspace: Workspace; member: Member; meId: string; isOwner: boolean }) {
+/** The role of one person: a picker for those allowed to change it, otherwise a badge. */
+function MemberRole({ workspace, member, meId, myRole }: { workspace: Workspace; member: Member; meId: string; myRole: Role }) {
+  const change = useChangeRole(workspace.id)
+  const who = member.name ?? member.email
+  if (member.user_id === meId || !mayManage(myRole, member.role)) {
+    return member.role === 'owner' ? (
+      <Badge tone="info" icon={<Crown className="size-3" aria-hidden />}>
+        Owner
+      </Badge>
+    ) : (
+      <Badge tone={member.role === 'admin' ? 'info' : 'neutral'}>{ROLE_LABEL[member.role]}</Badge>
+    )
+  }
+  const choices = assignableRoles(myRole)
+  return (
+    <select
+      aria-label={`Role of ${who}`}
+      className={cn(SELECT, 'py-1 text-xs')}
+      value={member.role}
+      disabled={change.isPending}
+      onChange={(e) => {
+        const role = e.target.value as 'admin' | 'member' | 'viewer'
+        change.mutate(
+          { userId: member.user_id, role },
+          {
+            onSuccess: () => toast.success(`${who} is now ${ROLE_LABEL[role].toLowerCase()}`),
+            onError: (error) => toast.error(error.message),
+          },
+        )
+      }}
+    >
+      {(choices.includes(member.role) ? choices : [member.role, ...choices]).map((r) => (
+        <option key={r} value={r}>
+          {ROLE_LABEL[r]}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+/** Owner: hand the workspace over to someone else (they become owner, you stay as an admin). */
+function TransferAction({ workspace, member }: { workspace: Workspace; member: Member }) {
+  const transfer = useTransferOwnership(workspace.id)
+  const [confirming, setConfirming] = useState(false)
+  const who = member.name ?? member.email
+  return (
+    <>
+      <Button size="sm" variant="ghost" aria-label={`Make ${who} the owner`} title="Make owner" icon={<KeyRound className="size-3.5" />} onClick={() => setConfirming(true)} />
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={`Make ${who} the owner of ${workspace.name}?`}
+        description="They get every right, including deleting the workspace, and it counts in their limits. You stay on as an admin. Only they can hand it back."
+        confirmLabel="Make owner"
+        onConfirm={() =>
+          transfer.mutate(member.user_id, {
+            onSuccess: () => {
+              setConfirming(false)
+              toast.success(`${who} now owns ${workspace.name}`)
+            },
+            onError: (error) => {
+              setConfirming(false)
+              toast.error(error.message)
+            },
+          })
+        }
+        pending={transfer.isPending}
+      />
+    </>
+  )
+}
+
+/** Owner or admin: remove someone. Anyone but the owner: leave the workspace. */
+function MemberAction({ workspace, member, meId, myRole }: { workspace: Workspace; member: Member; meId: string; myRole: Role }) {
   const remove = useRemoveMember(workspace.id, meId)
   const navigate = useNavigate()
   const [confirming, setConfirming] = useState(false)
   const self = member.user_id === meId
-  if (member.role === 'owner' || (!isOwner && !self)) return null
+  if (member.role === 'owner' || (!self && !mayManage(myRole, member.role))) return null
   const who = member.name ?? member.email
 
   const onConfirm = () =>
@@ -347,7 +443,7 @@ function MemberAction({ workspace, member, meId, isOwner }: { workspace: Workspa
         title={self ? `Leave ${workspace.name}?` : `Remove ${who}?`}
         description={
           self
-            ? 'You will lose access to its documents, and your conversations in it are deleted. The owner can invite you again.'
+            ? 'You will lose access to its documents, and your conversations in it are deleted. The owner or an admin can invite you again.'
             : 'They lose access at once, and their conversations in this workspace are deleted. Documents they added stay.'
         }
         confirmLabel={self ? 'Leave workspace' : 'Remove member'}
@@ -410,7 +506,8 @@ function CloudModelsSetting({ workspace, isOwner }: { workspace: Workspace; isOw
 }
 
 export function MembersPage() {
-  const { workspace, me, isOwner } = useWorkspace()
+  const { workspace, me, isOwner, isAdmin } = useWorkspace()
+  const myRole = workspace.role as Role
   const members = useMembers(workspace.id)
   const owner = members.data?.find((m) => m.role === 'owner')
 
@@ -423,17 +520,17 @@ export function MembersPage() {
         </p>
       </header>
 
-      {isOwner && <WorkspaceDetails key={workspace.id + workspace.name + (workspace.organization ?? '')} workspace={workspace} />}
+      {isAdmin && <WorkspaceDetails key={workspace.id + workspace.name + (workspace.organization ?? '')} workspace={workspace} />}
 
-      {isOwner ? (
+      {isAdmin ? (
         <>
-          <AddMemberForm workspaceId={workspace.id} />
+          <AddMemberForm workspaceId={workspace.id} myRole={myRole} />
           <InviteLinks workspaceId={workspace.id} />
         </>
       ) : (
         <p className="rounded-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
-          Only the workspace owner{owner ? ` (${owner.name ?? owner.email})` : ''} can add members.
-          Ask them to add your colleague.
+          Only the owner{owner ? ` (${owner.name ?? owner.email})` : ''} or an admin can add people. You are
+          a {ROLE_LABEL[myRole].toLowerCase()} here: {ROLE_HELP[myRole].charAt(0).toLowerCase() + ROLE_HELP[myRole].slice(1)}
         </p>
       )}
 
@@ -450,8 +547,19 @@ export function MembersPage() {
         <section aria-labelledby="member-list" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
           <h2 id="member-list" className="flex items-center gap-2 border-b border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-900">
             <Users className="size-4 text-slate-400" aria-hidden />
-            {members.data.length} {members.data.length === 1 ? 'member' : 'members'}
+            {members.data.length} {members.data.length === 1 ? 'person' : 'people'}
           </h2>
+          <details className="border-b border-slate-200 px-4 py-2 text-xs text-slate-600">
+            <summary className="cursor-pointer font-medium text-slate-700">What each role can do</summary>
+            <dl className="mt-2 space-y-1">
+              {(['owner', 'admin', 'member', 'viewer'] as const).map((r) => (
+                <div key={r} className="flex gap-2">
+                  <dt className="w-16 shrink-0 font-medium text-slate-800">{ROLE_LABEL[r]}</dt>
+                  <dd>{ROLE_HELP[r]}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
           <ul className="divide-y divide-slate-100">
             {members.data.map((member) => (
               <li key={member.user_id} data-testid="member-row" className="flex items-center gap-3 px-4 py-3">
@@ -464,20 +572,15 @@ export function MembersPage() {
                     {member.user_id === me.id && <span className="ml-1.5 font-normal text-slate-500">(you)</span>}
                   </p>
                   <p className="truncate text-xs text-slate-500">
-                    {[member.name ? member.email : null, member.organization].filter(Boolean).join(' · ')}
+                    {[member.name ? member.email : null, member.job_title, member.organization].filter(Boolean).join(' · ')}
                   </p>
                 </div>
                 <span className="hidden text-xs text-slate-500 sm:block" title={formatDateTime(member.joined_at)}>
                   joined {formatRelative(member.joined_at)}
                 </span>
-                {member.role === 'owner' ? (
-                  <Badge tone="info" icon={<Crown className="size-3" aria-hidden />}>
-                    Owner
-                  </Badge>
-                ) : (
-                  <Badge>Member</Badge>
-                )}
-                <MemberAction workspace={workspace} member={member} meId={me.id} isOwner={isOwner} />
+                <MemberRole workspace={workspace} member={member} meId={me.id} myRole={myRole} />
+                {isOwner && member.user_id !== me.id && <TransferAction workspace={workspace} member={member} />}
+                <MemberAction workspace={workspace} member={member} meId={me.id} myRole={myRole} />
               </li>
             ))}
           </ul>

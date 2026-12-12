@@ -25,7 +25,7 @@ describe('invitation links', () => {
       http.get(`${API}/workspaces/:ws/invites`, () => HttpResponse.json(invites)),
       http.post(`${API}/workspaces/:ws/invites`, async ({ request }) => {
         sent = await request.json()
-        const created = { id: 'inv-1', max_uses: 1, use_count: 0, expires_at: '2026-12-16T10:00:00Z', created_at: NOW, created_by: 'u-owner' }
+        const created = { id: 'inv-1', role: 'member' as const, max_uses: 1, use_count: 0, expires_at: '2026-12-16T10:00:00Z', created_at: NOW, created_by: 'u-owner' }
         invites = [created]
         return HttpResponse.json({ ...created, token: TOKEN }, { status: 201 })
       }),
@@ -40,7 +40,7 @@ describe('invitation links', () => {
 
     const link = await screen.findByLabelText('Invitation link')
     expect(link).toHaveValue(`${window.location.origin}/join#${TOKEN}`)
-    expect(sent).toEqual({ expires_in_days: 7, max_uses: 1 })
+    expect(sent).toEqual({ expires_in_days: 7, max_uses: 1, role: 'member' })
     expect(await screen.findByText(/used 0 of 1/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Delete this invitation link' }))

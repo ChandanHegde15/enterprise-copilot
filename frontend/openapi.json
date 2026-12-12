@@ -244,7 +244,7 @@
           "auth"
         ],
         "summary": "Update Me",
-        "description": "Set your name and organization (shown to the members of your workspaces).",
+        "description": "Set your name, organization and job title (shown to the members of your workspaces).",
         "operationId": "update_me_api_v1_auth_me_patch",
         "requestBody": {
           "content": {
@@ -408,7 +408,7 @@
           "workspaces"
         ],
         "summary": "Update Workspace",
-        "description": "Rename the workspace or change its settings (owner only).",
+        "description": "Rename the workspace or change its organization (owner or admin); whether members may\nuse cloud models is the owner's decision.",
         "operationId": "update_workspace_api_v1_workspaces__workspace_id__patch",
         "parameters": [
           {
@@ -548,6 +548,7 @@
           "workspaces"
         ],
         "summary": "Add Member",
+        "description": "Add someone who has signed in once (owner or admin; only the owner makes admins).",
         "operationId": "add_member_api_v1_workspaces__workspace_id__members_post",
         "parameters": [
           {
@@ -601,7 +602,7 @@
           "workspaces"
         ],
         "summary": "Remove Member",
-        "description": "The owner removes a member, or a member leaves (removes themselves).\n\nTheir conversations in this workspace are deleted with the membership (they were private\nto them). Documents and sources they added stay: they belong to the workspace.",
+        "description": "The owner or an admin removes someone, or a member leaves (removes themselves).\n\nAdmins remove members and viewers; only the owner removes an admin.\n\nTheir conversations in this workspace are deleted with the membership (they were private\nto them). Documents and sources they added stay: they belong to the workspace.",
         "operationId": "remove_member_api_v1_workspaces__workspace_id__members__user_id__delete",
         "parameters": [
           {
@@ -630,10 +631,142 @@
             "description": "Successful Response"
           },
           "403": {
-            "description": "Only the owner can remove other members"
+            "description": "Only the owner or an admin can remove other members"
           },
           "409": {
             "description": "The owner cannot leave their own workspace"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Change Member Role",
+        "description": "Change someone's role. The owner gives any role; an admin switches members and viewers.\nNobody changes their own role (the owner hands the workspace over instead).",
+        "operationId": "change_member_role_api_v1_workspaces__workspace_id__members__user_id__patch",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRoleUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to give or change this role"
+          },
+          "409": {
+            "description": "The owner's role changes only by handing the workspace over"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/transfer": {
+      "post": {
+        "tags": [
+          "workspaces"
+        ],
+        "summary": "Transfer Ownership",
+        "description": "Hand the workspace over to another member (owner only). The new owner gets every right\nand the workspace counts in their quota; the previous owner stays on as an admin.",
+        "operationId": "transfer_ownership_api_v1_workspaces__workspace_id__transfer_post",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnershipTransfer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemberOut"
+                  },
+                  "title": "Response Transfer Ownership Api V1 Workspaces  Workspace Id  Transfer Post"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the owner can hand the workspace over"
+          },
+          "404": {
+            "description": "The new owner is not a member of the workspace"
           },
           "422": {
             "description": "Validation Error",
@@ -708,7 +841,7 @@
           "invites"
         ],
         "summary": "List Invites",
-        "description": "The links that still work (owner only). Tokens are never shown again.",
+        "description": "The links that still work (owner or admin). Tokens are never shown again.",
         "operationId": "list_invites_api_v1_workspaces__workspace_id__invites_get",
         "parameters": [
           {
@@ -756,7 +889,7 @@
           "invites"
         ],
         "summary": "Delete Invite",
-        "description": "Turn a link off at once (owner only).",
+        "description": "Turn a link off at once (owner or admin).",
         "operationId": "delete_invite_api_v1_workspaces__workspace_id__invites__invite_id__delete",
         "parameters": [
           {
@@ -845,7 +978,7 @@
           "invites"
         ],
         "summary": "Accept Invite",
-        "description": "Join the workspace as a member. Opening a link again later is harmless.",
+        "description": "Join the workspace with the link's role (member or viewer). Opening it again is harmless.",
         "operationId": "accept_invite_api_v1_invites_accept_post",
         "requestBody": {
           "content": {
@@ -2915,6 +3048,15 @@
             "minimum": 1.0,
             "title": "Max Uses",
             "default": 10
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "member",
+              "viewer"
+            ],
+            "title": "Role",
+            "default": "member"
           }
         },
         "type": "object",
@@ -2926,6 +3068,9 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
           },
           "max_uses": {
             "type": "integer",
@@ -2966,6 +3111,7 @@
         "type": "object",
         "required": [
           "id",
+          "role",
           "max_uses",
           "use_count",
           "expires_at",
@@ -2981,6 +3127,9 @@
             "type": "string",
             "format": "uuid",
             "title": "Id"
+          },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
           },
           "max_uses": {
             "type": "integer",
@@ -3016,6 +3165,7 @@
         "type": "object",
         "required": [
           "id",
+          "role",
           "max_uses",
           "use_count",
           "expires_at",
@@ -3046,6 +3196,9 @@
             ],
             "title": "Invited By"
           },
+          "role": {
+            "$ref": "#/components/schemas/WorkspaceRole"
+          },
           "already_member": {
             "type": "boolean",
             "title": "Already Member"
@@ -3061,6 +3214,7 @@
           "workspace_id",
           "workspace_name",
           "invited_by",
+          "role",
           "already_member",
           "expires_at"
         ],
@@ -3113,6 +3267,16 @@
             "maxLength": 320,
             "minLength": 3,
             "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member",
+              "viewer"
+            ],
+            "title": "Role",
+            "default": "member"
           }
         },
         "type": "object",
@@ -3161,6 +3325,17 @@
               }
             ],
             "title": "Organization"
+          },
+          "job_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Title"
           }
         },
         "type": "object",
@@ -3172,6 +3347,24 @@
           "joined_at"
         ],
         "title": "MemberOut"
+      },
+      "MemberRoleUpdate": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member",
+              "viewer"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "MemberRoleUpdate"
       },
       "MessageOut": {
         "properties": {
@@ -3331,6 +3524,20 @@
         ],
         "title": "Meter"
       },
+      "OwnershipTransfer": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "title": "OwnershipTransfer"
+      },
       "PassageOut": {
         "properties": {
           "document": {
@@ -3468,6 +3675,18 @@
               }
             ],
             "title": "Organization"
+          },
+          "job_title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Title"
           }
         },
         "type": "object",
@@ -3997,6 +4216,17 @@
               }
             ],
             "title": "Organization"
+          },
+          "job_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Title"
           }
         },
         "type": "object",
@@ -4124,9 +4354,12 @@
         "type": "string",
         "enum": [
           "owner",
-          "member"
+          "admin",
+          "member",
+          "viewer"
         ],
-        "title": "WorkspaceRole"
+        "title": "WorkspaceRole",
+        "description": "What a person may do in one workspace (they can have another role elsewhere).\n\nowner: everything, including deleting the workspace and handing it over (one per workspace).\nadmin: manages members, invitation links, sources and documents; cannot delete the workspace.\nmember: reads, asks, uploads documents and adds sources.\nviewer: reads and asks only."
       },
       "WorkspaceUpdate": {
         "properties": {

@@ -17,7 +17,16 @@ Ask questions of your company's documents and get answers you can check: every s
 5. Your conversations are kept in the **history** on the left (on a phone: the **History** button). Search them, reopen them, or delete them. Only you can see your conversations.
 6. Optional:
    - **Answer model** (the button above the chat, "No model" by default): let your own model write the answers. See [Use your own model](#use-your-own-model).
-   - **Members**: add colleagues by email, or **create an invitation link** (choose how long it works and how many people may use it) and send it: whoever opens it signs in and joins. The owner can remove members, members can leave, and the owner decides whether members may use their own cloud API keys.
+   - **Members**: add colleagues by email, or **create an invitation link** (choose the role, how long it works and how many people may use it) and send it: whoever opens it signs in and joins. Each person has a **role** in each workspace:
+
+     | Role | Can do |
+     |---|---|
+     | **Owner** | Everything, including deleting the workspace, deciding whether members may use cloud API keys, and **handing the workspace over** (the key button on a person; the previous owner stays as an admin) |
+     | **Admin** | Adds and removes members and viewers, changes their roles, makes invitation links, renames the workspace, manages every document and repository |
+     | **Member** | Reads, asks, uploads documents and adds repositories (and manages what they added) |
+     | **Viewer** | Reads and asks only |
+
+     Anyone but the owner can leave. A **job title** (for example "Team captain", set with the pencil next to your name) is shown to others but gives no rights: only the role does.
    - **Keep a repository fresh**: switch on **Sync automatically** on a GitHub source and the server syncs it once a day by itself (only changed files are processed).
    - **Delete a workspace** (owner, at the bottom of **Members**): type its name to confirm; everything in it is deleted for everyone and your workspace quota frees up.
    - **Theme**: the sun/moon button switches between light, dark and your system setting.
@@ -75,7 +84,7 @@ The public site has no GPU, so by default answers are the best matching sentence
 |---|---|---|
 | **Answers with proof** (R1) | Hybrid search, then the model answers as short claims, each with a passage ID and a word-for-word quote. A citation checker in code keeps a citation only if the passage was given to the model and the quote is really in it; unverified claims are dropped | [`citations.py`](backend/app/answers/citations.py), [`test_answers.py`](backend/tests/test_answers.py) |
 | **Says "I don't know"** (R2) | If the closest passage is too far from the question, the answer is "not enough evidence" and the model is not called; without a model, also when the question's main words are in none of the passages | [`service.py`](backend/app/answers/service.py), answer evaluation ([below](#measured-results)) |
-| **Strict access control** (R3) | Workspaces with owner/member roles. Every SQL query and every vector search filters by workspace; a foreign workspace and a missing one give the same 404 | [`test_isolation.py`](backend/tests/integration/test_isolation.py) covers every workspace route |
+| **Strict access control** (R3) | Workspaces with owner, admin, member and viewer roles, checked by the server on every route ([`test_roles.py`](backend/tests/integration/test_roles.py)). Every SQL query and every vector search filters by workspace; a foreign workspace and a missing one give the same 404 | [`test_isolation.py`](backend/tests/integration/test_isolation.py) covers every workspace route |
 | **Single sign-on** (R4) | Google Sign-In (OIDC with PKCE), server-side sessions in an httpOnly cookie | [`google.py`](backend/app/auth/google.py) |
 | **Connects to where knowledge lives** (R5) | Upload PDF, Word, PowerPoint, Excel, Markdown and text; public GitHub repositories as sources | [`ingestion/`](backend/app/ingestion), [`connectors/`](backend/app/connectors) |
 | **Fresh data** (R6) | Duplicate detection by content hash; GitHub sync by git blob SHA (only changed files re-indexed, removed files leave search) | [`test_sources.py`](backend/tests/integration/test_sources.py) |
@@ -88,7 +97,7 @@ The public site has no GPU, so by default answers are the best matching sentence
 | **Bring your own model, safely** | The browser calls the visitor's model with a prompt the server built; the server signs which passages it handed out (HMAC ticket, 10 min, single use, bound to user, workspace and conversation) and runs the reply through the same citation checker. Keys never reach the server; the server never calls a visitor-typed URL | [`browser_answers.py`](backend/app/api/browser_answers.py), [`test_browser_answers.py`](backend/tests/integration/test_browser_answers.py), [`own-model.spec.ts`](frontend/e2e/own-model.spec.ts) |
 | **Usable all day** | Conversation history grouped by day with search, light and dark themes, phone layout, streamed answers | [`ConversationList.tsx`](frontend/src/components/chat/ConversationList.tsx), [`theme.ts`](frontend/src/lib/theme.ts) |
 | **Deletion** (R11) | Deleting a document, source or whole workspace removes its rows, vectors and stored files; a workspace purge that fails half-way is finished by the background upkeep | [`lifecycle.py`](backend/app/workspaces/lifecycle.py), [`test_workspace_admin.py`](backend/tests/integration/test_workspace_admin.py) |
-| **Team onboarding** | Invitation links (hashed token, expiry, use limit, revocable), owner removes members, members leave | [`invites.py`](backend/app/api/invites.py) |
+| **Team onboarding** | Invitation links (hashed token, expiry, use limit, role, revocable), roles, ownership handover, members leave | [`invites.py`](backend/app/api/invites.py) |
 | **Fresh data without clicking** | Per-source automatic sync: the server re-syncs due sources every `AUTO_SYNC_INTERVAL_HOURS` (24), claimed atomically so two server processes never sync the same source twice | [`maintenance.py`](backend/app/maintenance.py) |
 | **Fair use on a public site** | Per-owner quotas (workspaces, file storage, passages), hourly per-user limits (429 with "try again in N min"), and a site-wide stop for new content before the free tiers fill up | [`limits.py`](backend/app/limits.py), [`test_limits.py`](backend/tests/integration/test_limits.py) |
 
@@ -242,13 +251,15 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | The signed-in user; end the session |
 | `POST /api/v1/workspaces`, `GET /api/v1/workspaces` | Create a workspace (you become owner); list yours |
 | `GET /api/v1/workspaces/{id}` | One workspace (404 if you are not a member), with `allow_cloud_models` |
-| `PATCH /api/v1/auth/me` | Your profile: `{"name": "Asha Rao", "organization": "Acme Corp"}` (a name you set is kept on later Google sign-ins) |
-| `PATCH /api/v1/workspaces/{id}` | Owner only: `{"name": "..."}`, `{"organization": "..."}` and/or `{"allow_cloud_models": true}` (may members use their own cloud API keys). New workspaces belong to the creator's organization unless `organization` is given |
+| `PATCH /api/v1/auth/me` | Your profile: `{"name": "Asha Rao", "organization": "Acme Corp", "job_title": "Team captain"}` (a name you set is kept on later Google sign-ins) |
+| `PATCH /api/v1/workspaces/{id}` | Owner or admin: `{"name": "..."}`, `{"organization": "..."}`; owner only: `{"allow_cloud_models": true}` (may members use their own cloud API keys). New workspaces belong to the creator's organization unless `organization` is given |
 | `DELETE /api/v1/workspaces/{id}` | Owner only: delete the workspace and everything in it (409 while a source is syncing) |
-| `GET`, `POST /api/v1/workspaces/{id}/members` | List members; add one by email (owner only; the person must have signed in once) |
-| `DELETE /api/v1/workspaces/{id}/members/{user}` | Owner removes a member, or a member leaves (their own id); their conversations in the workspace are deleted |
-| `GET`, `POST /api/v1/workspaces/{id}/invites`, `DELETE …/invites/{invite}` | Owner only: list working links, create one (`{"expires_in_days": 7, "max_uses": 10}`; the token is returned once), delete one |
-| `POST /api/v1/invites/preview`, `POST /api/v1/invites/accept` | Signed in: `{"token": "..."}` → which workspace the link is for; join it as a member (404 for an expired, used-up, deleted or unknown link) |
+| `GET`, `POST /api/v1/workspaces/{id}/members` | List members; add one by email with `role` `admin`, `member` (default) or `viewer` (owner or admin; only the owner makes admins; the person must have signed in once) |
+| `PATCH /api/v1/workspaces/{id}/members/{user}` | `{"role": "viewer"}`: the owner changes anyone's role, an admin switches members and viewers; nobody changes their own |
+| `DELETE /api/v1/workspaces/{id}/members/{user}` | The owner or an admin removes someone (only the owner removes admins), or anyone but the owner leaves (their own id); their conversations in the workspace are deleted |
+| `POST /api/v1/workspaces/{id}/transfer` | Owner only: `{"user_id": "..."}` hands the workspace over to a member; the previous owner becomes an admin |
+| `GET`, `POST /api/v1/workspaces/{id}/invites`, `DELETE …/invites/{invite}` | Owner or admin: list working links, create one (`{"expires_in_days": 7, "max_uses": 10, "role": "member"}`, role `member` or `viewer`; the token is returned once), delete one |
+| `POST /api/v1/invites/preview`, `POST /api/v1/invites/accept` | Signed in: `{"token": "..."}` → which workspace the link is for; join it with the link's role (404 for an expired, used-up, deleted or unknown link) |
 | `POST /api/v1/workspaces/{id}/documents` | Upload a file (multipart field `file`: `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.md`, `.txt`; `MAX_UPLOAD_MB`, 20 by default, 4 on the public site). 409 if the same content is already in the workspace |
 | `GET /api/v1/workspaces/{id}/documents` | List documents, newest first (`?source_id=` for one source's files) |
 | `GET /api/v1/workspaces/{id}/documents/{doc}` | One document with its status, page count and chunk count |

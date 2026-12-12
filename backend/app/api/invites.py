@@ -19,6 +19,7 @@ import hashlib
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field
@@ -41,13 +42,19 @@ def hash_invite_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+# A link can make someone a member or a viewer; admins are chosen by name, never by link.
+InviteRole = Literal[WorkspaceRole.MEMBER, WorkspaceRole.VIEWER]
+
+
 class InviteCreate(BaseModel):
     expires_in_days: int = Field(default=7, ge=1, le=30)
     max_uses: int = Field(default=10, ge=1, le=100)
+    role: InviteRole = WorkspaceRole.MEMBER
 
 
 class InviteOut(BaseModel):
     id: uuid.UUID
+    role: WorkspaceRole
     max_uses: int
     use_count: int
     expires_at: datetime
@@ -67,6 +74,7 @@ class InvitePreview(BaseModel):
     workspace_id: uuid.UUID
     workspace_name: str
     invited_by: str | None
+    role: WorkspaceRole
     already_member: bool
     expires_at: datetime
 
@@ -80,6 +88,7 @@ class JoinResult(BaseModel):
 def _out(invite: WorkspaceInvite) -> InviteOut:
     return InviteOut(
         id=invite.id,
+        role=invite.role,
         max_uses=invite.max_uses,
         use_count=invite.use_count,
         expires_at=invite.expires_at,
@@ -97,7 +106,7 @@ def _usable():
     )
 
 
-# --------------------------------------------------------------- owner: manage links
+# ------------------------------------------------------ owner or admin: manage links
 
 
 @router.post(
@@ -109,7 +118,7 @@ def _usable():
 async def create_invite(
     body: InviteCreate, access: MemberAccess, db: DbSession, settings: AppSettings
 ) -> InviteCreated:
-    access.require_owner()
+    access.require_admin()
     workspace_id = access.workspace.id
     # Used-up and expired links are no use to anyone: clear them out first.
     await db.execute(
@@ -133,6 +142,7 @@ async def create_invite(
         workspace_id=workspace_id,
         created_by=access.user.id,
         token_hash=hash_invite_token(token),
+        role=body.role,
         max_uses=body.max_uses,
         expires_at=datetime.now(UTC) + timedelta(days=body.expires_in_days),
     )
@@ -144,8 +154,8 @@ async def create_invite(
 
 @router.get("", response_model=list[InviteOut])
 async def list_invites(access: MemberAccess, db: DbSession) -> list[InviteOut]:
-    """The links that still work (owner only). Tokens are never shown again."""
-    access.require_owner()
+    """The links that still work (owner or admin). Tokens are never shown again."""
+    access.require_admin()
     rows = await db.scalars(
         select(WorkspaceInvite)
         .join(Workspace, Workspace.id == WorkspaceInvite.workspace_id)
@@ -157,8 +167,8 @@ async def list_invites(access: MemberAccess, db: DbSession) -> list[InviteOut]:
 
 @router.delete("/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_invite(invite_id: uuid.UUID, access: MemberAccess, db: DbSession) -> Response:
-    """Turn a link off at once (owner only)."""
-    access.require_owner()
+    """Turn a link off at once (owner or admin)."""
+    access.require_admin()
     result = await db.execute(
         delete(WorkspaceInvite).where(
             WorkspaceInvite.id == invite_id, WorkspaceInvite.workspace_id == access.workspace.id
@@ -215,6 +225,7 @@ async def preview_invite(body: InviteToken, user: CurrentUser, db: DbSession) ->
         workspace_id=workspace.id,
         workspace_name=workspace.name,
         invited_by=(inviter.name or inviter.email) if inviter else None,
+        role=invite.role,
         already_member=await _is_member(db, workspace.id, user.id),
         expires_at=invite.expires_at,
     )
@@ -222,7 +233,7 @@ async def preview_invite(body: InviteToken, user: CurrentUser, db: DbSession) ->
 
 @join_router.post("/accept", response_model=JoinResult)
 async def accept_invite(body: InviteToken, user: CurrentUser, db: DbSession) -> JoinResult:
-    """Join the workspace as a member. Opening a link again later is harmless."""
+    """Join the workspace with the link's role (member or viewer). Opening it again is harmless."""
     invite, workspace = await _find(db, body.token)
     if await _is_member(db, workspace.id, user.id):
         return JoinResult(workspace_id=workspace.id, workspace_name=workspace.name, joined=False)
@@ -242,7 +253,7 @@ async def accept_invite(body: InviteToken, user: CurrentUser, db: DbSession) -> 
         raise _invalid()
     added = await db.execute(
         insert(WorkspaceMember)
-        .values(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.MEMBER)
+        .values(workspace_id=workspace.id, user_id=user.id, role=invite.role)
         .on_conflict_do_nothing()
     )
     if added.rowcount == 0:  # joined meanwhile in another tab: do not spend a use

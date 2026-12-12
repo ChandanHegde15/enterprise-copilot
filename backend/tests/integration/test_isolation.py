@@ -48,6 +48,8 @@ ROUTES: dict[tuple[str, str], dict[str, Any]] = {
     ("GET", f"{WS}/members"): {},
     ("POST", f"{WS}/members"): {"json": {"email": "__B_EMAIL__"}},
     ("DELETE", f"{WS}/members/{{user_id}}"): {},
+    ("PATCH", f"{WS}/members/{{user_id}}"): {"json": {"role": "viewer"}},
+    ("POST", f"{WS}/transfer"): {"json": {"user_id": "__A_USER_ID__"}},
     ("GET", f"{WS}/invites"): {},
     ("POST", f"{WS}/invites"): {"json": {}},
     ("DELETE", f"{WS}/invites/{{invite_id}}"): {},
@@ -192,6 +194,8 @@ def _call(
     kwargs = dict(ROUTES[route])
     if kwargs.get("json", {}).get("email") == "__B_EMAIL__":
         kwargs["json"] = {"email": b_email}
+    if kwargs.get("json", {}).get("user_id") == "__A_USER_ID__":
+        kwargs["json"] = {"user_id": ids["user_id"]}
     return api.request(method, template.format(**ids), headers=headers, **kwargs)
 
 

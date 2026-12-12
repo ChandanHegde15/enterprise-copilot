@@ -194,6 +194,7 @@ async def create_source(
     background: BackgroundTasks,
 ) -> SourceOut:
     """Add a public GitHub repository; its first sync starts in the background."""
+    access.require_contributor()
     owner, name = body.repository.split("/")
     workspace_id = access.workspace.id
     if await _find_repo(db, workspace_id, owner, name) is not None:
@@ -301,6 +302,7 @@ async def sync_source(
     background: BackgroundTasks,
 ) -> SourceOut:
     """Sync again: only files whose content changed since the last sync are processed."""
+    access.require_contributor()
     source = await _get_source(db, access, source_id)
     if _is_syncing(source):
         raise _already_syncing()
@@ -401,8 +403,10 @@ async def _find_repo(
 
 
 def _require_manager(access: WorkspaceAccess, source: Source) -> None:
-    if source.created_by != access.user.id and not access.is_owner:
-        raise ForbiddenError("Only the member who added the source or the owner can do this.")
+    if not access.can_contribute or (source.created_by != access.user.id and not access.is_admin):
+        raise ForbiddenError(
+            "Only the member who added the source, an admin or the owner can do this."
+        )
 
 
 def _is_syncing(source: Source) -> bool:

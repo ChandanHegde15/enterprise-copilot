@@ -90,8 +90,10 @@ export function JoinPage() {
             <h1 className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{preview.data.workspace_name}</h1>
           </div>
           <p className="text-sm text-slate-600">
-            As a member you can read its documents, upload your own and ask questions. Only the owner manages members. Your
-            conversations stay private to you. Signed in as <span className="font-medium text-slate-800">{me.data?.email}</span>.
+            {preview.data.role === 'viewer'
+              ? 'You join as a viewer: you can read its documents and ask questions.'
+              : 'You join as a member: you can read its documents, upload your own and ask questions.'}{' '}
+            Your conversations stay private to you. Signed in as <span className="font-medium text-slate-800">{me.data?.email}</span>.
           </p>
           {accept.isError && <ErrorNotice message={accept.error.message} />}
           <div className="flex flex-wrap items-center gap-3">

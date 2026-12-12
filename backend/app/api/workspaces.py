@@ -5,15 +5,16 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from app import limits
 from app.auth.deps import AppSettings, CurrentUser, DbSession
-from app.core.errors import ConflictError, NotFoundError
+from app.core.errors import ConflictError, ForbiddenError, NotFoundError
 from app.core.types import Email
 from app.models import (
     Conversation,
@@ -26,7 +27,7 @@ from app.models import (
 )
 from app.search import VectorStoreDep
 from app.storage import StorageDep
-from app.workspaces.access import MemberAccess
+from app.workspaces.access import MemberAccess, WorkspaceAccess
 from app.workspaces.lifecycle import purge_workspace
 
 logger = logging.getLogger(__name__)
@@ -75,8 +76,21 @@ class WorkspaceOut(BaseModel):
     allow_cloud_models: bool = False
 
 
+# Roles that can be given to a person; ownership moves only through a transfer.
+AssignableRole = Literal[WorkspaceRole.ADMIN, WorkspaceRole.MEMBER, WorkspaceRole.VIEWER]
+
+
 class MemberAdd(BaseModel):
     email: Email
+    role: AssignableRole = WorkspaceRole.MEMBER
+
+
+class MemberRoleUpdate(BaseModel):
+    role: AssignableRole
+
+
+class OwnershipTransfer(BaseModel):
+    user_id: uuid.UUID
 
 
 class MemberOut(BaseModel):
@@ -86,6 +100,7 @@ class MemberOut(BaseModel):
     role: WorkspaceRole
     joined_at: datetime
     organization: str | None = None  # from the member's own profile
+    job_title: str | None = None  # from the member's own profile; grants nothing
 
 
 @router.post(
@@ -133,8 +148,11 @@ async def get_workspace(access: MemberAccess) -> WorkspaceOut:
 async def update_workspace(
     body: WorkspaceUpdate, access: MemberAccess, db: DbSession
 ) -> WorkspaceOut:
-    """Rename the workspace or change its settings (owner only)."""
-    access.require_owner()
+    """Rename the workspace or change its organization (owner or admin); whether members may
+    use cloud models is the owner's decision."""
+    access.require_admin()
+    if body.allow_cloud_models is not None:
+        access.require_owner()
     workspace = access.workspace
     if body.name is not None:
         workspace.name = body.name
@@ -211,13 +229,12 @@ async def list_members(access: MemberAccess, db: DbSession) -> list[MemberOut]:
     "/{workspace_id}/members", status_code=status.HTTP_201_CREATED, response_model=MemberOut
 )
 async def add_member(body: MemberAdd, access: MemberAccess, db: DbSession) -> MemberOut:
-    access.require_owner()
+    """Add someone who has signed in once (owner or admin; only the owner makes admins)."""
+    _require_may_assign(access, body.role)
     new_user = await db.scalar(select(User).where(User.email == body.email))
     if new_user is None:
         raise NotFoundError("No user with this email has signed in yet. Ask them to sign in once.")
-    member = WorkspaceMember(
-        workspace_id=access.workspace.id, user_id=new_user.id, role=WorkspaceRole.MEMBER
-    )
+    member = WorkspaceMember(workspace_id=access.workspace.id, user_id=new_user.id, role=body.role)
     db.add(member)
     try:
         await db.commit()
@@ -232,19 +249,23 @@ async def add_member(body: MemberAdd, access: MemberAccess, db: DbSession) -> Me
     "/{workspace_id}/members/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     responses={
-        403: {"description": "Only the owner can remove other members"},
+        403: {"description": "Only the owner or an admin can remove other members"},
         409: {"description": "The owner cannot leave their own workspace"},
     },
 )
 async def remove_member(user_id: uuid.UUID, access: MemberAccess, db: DbSession) -> Response:
-    """The owner removes a member, or a member leaves (removes themselves).
+    """The owner or an admin removes someone, or a member leaves (removes themselves).
+
+    Admins remove members and viewers; only the owner removes an admin.
 
     Their conversations in this workspace are deleted with the membership (they were private
     to them). Documents and sources they added stay: they belong to the workspace."""
     if user_id != access.user.id:
-        access.require_owner()
+        access.require_admin()
     elif access.is_owner:
-        raise ConflictError("The owner cannot leave the workspace. Delete it instead.")
+        raise ConflictError(
+            "The owner cannot leave the workspace. Hand it over to someone else, or delete it."
+        )
     member = await db.scalar(
         select(WorkspaceMember).where(
             WorkspaceMember.workspace_id == access.workspace.id,
@@ -255,6 +276,8 @@ async def remove_member(user_id: uuid.UUID, access: MemberAccess, db: DbSession)
         raise NotFoundError("Member not found.")
     if member.role == WorkspaceRole.OWNER:
         raise ConflictError("The owner cannot be removed.")
+    if user_id != access.user.id and member.role == WorkspaceRole.ADMIN and not access.is_owner:
+        raise ForbiddenError("Only the owner can remove an admin.")
     await db.execute(
         delete(Conversation).where(
             Conversation.workspace_id == access.workspace.id, Conversation.user_id == user_id
@@ -265,6 +288,97 @@ async def remove_member(user_id: uuid.UUID, access: MemberAccess, db: DbSession)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.patch(
+    "/{workspace_id}/members/{user_id}",
+    response_model=MemberOut,
+    responses={
+        403: {"description": "Not allowed to give or change this role"},
+        409: {"description": "The owner's role changes only by handing the workspace over"},
+    },
+)
+async def change_member_role(
+    user_id: uuid.UUID, body: MemberRoleUpdate, access: MemberAccess, db: DbSession
+) -> MemberOut:
+    """Change someone's role. The owner gives any role; an admin switches members and viewers.
+    Nobody changes their own role (the owner hands the workspace over instead)."""
+    _require_may_assign(access, body.role)
+    if user_id == access.user.id:
+        raise ConflictError("You cannot change your own role.")
+    row = (
+        await db.execute(
+            select(User, WorkspaceMember)
+            .join(WorkspaceMember, WorkspaceMember.user_id == User.id)
+            .where(
+                WorkspaceMember.workspace_id == access.workspace.id,
+                WorkspaceMember.user_id == user_id,
+            )
+        )
+    ).one_or_none()
+    if row is None:
+        raise NotFoundError("Member not found.")
+    member_user, member = row
+    if member.role == WorkspaceRole.OWNER:
+        raise ConflictError("The owner's role changes only by handing the workspace over.")
+    if member.role == WorkspaceRole.ADMIN and not access.is_owner:
+        raise ForbiddenError("Only the owner can change an admin's role.")
+    member.role = body.role
+    await db.commit()
+    await db.refresh(member)
+    return _member_out(member_user, member)
+
+
+@router.post(
+    "/{workspace_id}/transfer",
+    response_model=list[MemberOut],
+    responses={
+        403: {"description": "Only the owner can hand the workspace over"},
+        404: {"description": "The new owner is not a member of the workspace"},
+    },
+)
+async def transfer_ownership(
+    body: OwnershipTransfer, access: MemberAccess, db: DbSession
+) -> list[MemberOut]:
+    """Hand the workspace over to another member (owner only). The new owner gets every right
+    and the workspace counts in their quota; the previous owner stays on as an admin."""
+    access.require_owner()
+    if body.user_id == access.user.id:
+        raise ConflictError("You already own this workspace.")
+    target = await db.scalar(
+        select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == access.workspace.id,
+            WorkspaceMember.user_id == body.user_id,
+        )
+    )
+    if target is None:
+        raise NotFoundError("Member not found.")
+    # Demote first: the database allows only one owner per workspace at any moment.
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == access.workspace.id,
+            WorkspaceMember.user_id == access.user.id,
+        )
+        .values(role=WorkspaceRole.ADMIN)
+    )
+    await db.execute(
+        update(WorkspaceMember)
+        .where(
+            WorkspaceMember.workspace_id == access.workspace.id,
+            WorkspaceMember.user_id == body.user_id,
+        )
+        .values(role=WorkspaceRole.OWNER)
+    )
+    await db.commit()
+    logger.info("workspace ownership transferred", extra={"workspace_id": str(access.workspace.id)})
+    return await list_members(access, db)
+
+
+def _require_may_assign(access: WorkspaceAccess, role: WorkspaceRole) -> None:
+    access.require_admin()
+    if role == WorkspaceRole.ADMIN and not access.is_owner:
+        raise ForbiddenError("Only the owner can make someone an admin.")
+
+
 def _member_out(user: User, member: WorkspaceMember) -> MemberOut:
     return MemberOut(
         user_id=user.id,
@@ -273,4 +387,5 @@ def _member_out(user: User, member: WorkspaceMember) -> MemberOut:
         role=member.role,
         joined_at=member.created_at,
         organization=user.organization,
+        job_title=user.job_title,
     )

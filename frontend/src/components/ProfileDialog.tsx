@@ -10,11 +10,12 @@ export function ProfileDialog({ me, open, onOpenChange }: { me: User; open: bool
   const update = useUpdateProfile()
   const [name, setName] = useState(me.name ?? '')
   const [organization, setOrganization] = useState(me.organization ?? '')
+  const [jobTitle, setJobTitle] = useState(me.job_title ?? '')
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     update.mutate(
-      { name: name.trim(), organization: organization.trim() },
+      { name: name.trim(), organization: organization.trim(), job_title: jobTitle.trim() },
       {
         onSuccess: () => {
           toast.success('Profile saved')
@@ -32,6 +33,7 @@ export function ProfileDialog({ me, open, onOpenChange }: { me: User; open: bool
         if (next) {
           setName(me.name ?? '')
           setOrganization(me.organization ?? '')
+          setJobTitle(me.job_title ?? '')
           update.reset()
         }
       }}
@@ -40,6 +42,15 @@ export function ProfileDialog({ me, open, onOpenChange }: { me: User; open: bool
     >
       <form onSubmit={onSubmit} className="space-y-4">
         <Field label="Your name" required maxLength={200} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+        <Field
+          label="Job title"
+          maxLength={80}
+          autoComplete="organization-title"
+          placeholder="e.g. Team captain"
+          value={jobTitle}
+          onChange={(e) => setJobTitle(e.target.value)}
+          hint="Shown next to your name. What you may do in a workspace depends on your role there, not on your title."
+        />
         <Field
           label="Your organization"
           maxLength={120}

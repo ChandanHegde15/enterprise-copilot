@@ -23,14 +23,14 @@ describe('MembersPage', () => {
     renderApp(`/w/${WS}/members`)
     expect(await screen.findAllByTestId('member-row')).toHaveLength(2)
 
-    const field = screen.getByLabelText('Add a member by email')
+    const field = screen.getByLabelText('Add someone by email')
     await user.type(field, 'nobody@example.com')
-    await user.click(screen.getByRole('button', { name: 'Add member' }))
+    await user.click(screen.getByRole('button', { name: 'Add' }))
     expect(await screen.findByText(/has signed in yet/)).toBeInTheDocument()
 
     await user.clear(field)
     await user.type(field, 'new@example.com')
-    await user.click(screen.getByRole('button', { name: 'Add member' }))
+    await user.click(screen.getByRole('button', { name: 'Add' }))
     expect(await screen.findByText('new@example.com')).toBeInTheDocument()
     expect(screen.getAllByTestId('member-row')).toHaveLength(3)
   })
@@ -38,8 +38,8 @@ describe('MembersPage', () => {
   it('tells a member who can add people, without a dead button', async () => {
     server.use(http.get(`${API}/workspaces`, () => HttpResponse.json([{ ...workspace, role: 'member' }])))
     renderApp(`/w/${WS}/members`)
-    expect(await screen.findByText(/Only the workspace owner \(Olivia Owner\) can add members/)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
+    expect(await screen.findByText(/Only the owner \(Olivia Owner\) or an admin can add people/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add' })).not.toBeInTheDocument()
     expect(members).toHaveLength(2)
   })
 
