@@ -1,4 +1,4 @@
-"""Answer-quality regression gate (Module 11): the no-model answer evaluation on the demo
+"""Answer-quality regression gate (Module 10, part 2): the no-model answer evaluation on the demo
 documents, with the real search models, must not fall below the saved baseline.
 
 The baseline is ``eval/answer_baseline.json``, written by

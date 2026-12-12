@@ -1,4 +1,4 @@
-"""Answer quality (Module 11): readable answers without a model, follow-up questions, and
+"""Answer quality (Module 10, part 2): readable answers without a model, follow-up questions, and
 streamed answers (claim scanner, streaming client, claims handed over as they are verified)."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Follow-up questions and streamed answers through the API (Module 11), with PostgreSQL,
+"""Follow-up questions and streamed answers through the API (Module 10, part 2), with PostgreSQL,
 Qdrant, the fake embedder and the fake model."""
 
 from __future__ import annotations

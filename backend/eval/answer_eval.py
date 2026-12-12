@@ -1,4 +1,4 @@
-"""Answer-quality evaluation: are the answers right, cited and honest? (Module 11)
+"""Answer-quality evaluation: are the answers right, cited and honest? (Module 10, part 2)
 
 The retrieval evaluation (``eval.run_eval``) measures whether search finds the right file.
 This one measures the answers people see, on the demo workspace (``backend/demo`` plus the
