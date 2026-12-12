@@ -25,6 +25,8 @@ import {
   type User,
   type Workspace,
   type WorkspaceUpdate,
+  type WorkspaceCreate,
+  type ProfileUpdate,
 } from './client'
 import { askWithBrowserModel, type BrowserAskHandlers } from '../lib/askWithBrowserModel'
 import { forgetApiKey, getModelSettings } from '../lib/modelSettings'
@@ -93,6 +95,19 @@ export function setSignedInUser(client: QueryClient, user: User | null): void {
   client.removeQueries({ predicate: (query) => query.queryKey[0] !== keys.me[0] })
 }
 
+/** The person's own name and organization (separate from any workspace's name). */
+export function useUpdateProfile() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ProfileUpdate) => api<User>('/auth/me', { method: 'PATCH', body }),
+    onSuccess: (user) => {
+      client.setQueryData(keys.me, user)
+      // Member lists show names and organizations.
+      void client.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'workspaces' && q.queryKey[2] === 'members' })
+    },
+  })
+}
+
 export function useDevLogin() {
   const client = useQueryClient()
   return useMutation({
@@ -127,8 +142,7 @@ export function useWorkspaces() {
 export function useCreateWorkspace() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: (name: string) =>
-      api<Workspace>('/workspaces', { method: 'POST', body: { name } }),
+    mutationFn: (body: WorkspaceCreate) => api<Workspace>('/workspaces', { method: 'POST', body }),
     onSuccess: (created) => {
       client.setQueryData<Workspace[]>(keys.workspaces, (old) => [...(old ?? []), created])
       void client.invalidateQueries({ queryKey: keys.workspaces, exact: true })

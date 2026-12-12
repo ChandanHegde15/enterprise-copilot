@@ -319,3 +319,73 @@ async def test_deleted_workspace_is_hidden_even_from_its_owner(
         )
     assert api.get(f"/api/v1/workspaces/{ws}", headers=owner).status_code == 404
     assert api.get("/api/v1/workspaces", headers=owner).json() == []
+
+
+# ------------------------------------------------------------------------------ profiles
+
+
+def test_profile_name_and_organization_are_separate_from_workspaces(api: TestClient) -> None:
+    user = login(api)
+    response = api.patch(
+        "/api/v1/auth/me",
+        json={"name": "  Asha Rao ", "organization": "Acme Corp"},
+        headers=user,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["name"] == "Asha Rao"
+    assert response.json()["organization"] == "Acme Corp"
+
+    # A workspace has its own name; it belongs to the creator's organization by default.
+    ws = api.post("/api/v1/workspaces", json={"name": "HR policies"}, headers=user).json()
+    assert (ws["name"], ws["organization"]) == ("HR policies", "Acme Corp")
+    other = api.post(
+        "/api/v1/workspaces",
+        json={"name": "Client handbook", "organization": "Globex"},
+        headers=user,
+    ).json()
+    assert other["organization"] == "Globex"
+
+    # The owner can change the workspace's organization; "" clears it.
+    patched = api.patch(f"/api/v1/workspaces/{ws['id']}", json={"organization": ""}, headers=user)
+    assert patched.json()["organization"] is None
+    assert patched.json()["name"] == "HR policies"
+    members = api.get(f"/api/v1/workspaces/{ws['id']}/members", headers=user).json()
+    assert members[0]["name"] == "Asha Rao" and members[0]["organization"] == "Acme Corp"
+
+    # Clearing the profile's organization with an empty string.
+    cleared = api.patch("/api/v1/auth/me", json={"organization": ""}, headers=user).json()
+    assert cleared["organization"] is None and cleared["name"] == "Asha Rao"
+
+
+def test_profile_limits_and_login_required(api: TestClient) -> None:
+    user = login(api)
+    assert (
+        api.patch("/api/v1/auth/me", json={"organization": "x" * 121}, headers=user).status_code
+        == 422
+    )
+    assert api.patch("/api/v1/auth/me", json={"name": "A"}).status_code == 401
+
+
+def test_a_member_cannot_change_the_workspace_organization(api: TestClient) -> None:
+    owner = login(api)
+    b_email = unique_email("b")
+    member = login(api, b_email)
+    ws = create_workspace(api, owner)
+    api.post(f"/api/v1/workspaces/{ws}/members", json={"email": b_email}, headers=owner)
+    response = api.patch(f"/api/v1/workspaces/{ws}", json={"organization": "Mine"}, headers=member)
+    assert response.status_code == 403
+
+
+def test_google_login_keeps_a_name_the_person_set(api: TestClient) -> None:
+    fake = FakeGoogle(
+        GoogleIdentity(
+            sub=f"g-{uuid.uuid4().hex}", email=unique_email("g"), name="Google Name", picture=None
+        )
+    )
+    state = _start_google_login(api, fake)
+    api.get(f"/api/v1/auth/google/callback?code=good-code&state={state.state}")
+    assert api.get("/api/v1/auth/me").json()["name"] == "Google Name"
+    api.patch("/api/v1/auth/me", json={"name": "Chosen Name"})
+    state = _start_google_login(api, fake)
+    api.get(f"/api/v1/auth/google/callback?code=good-code&state={state.state}")
+    assert api.get("/api/v1/auth/me").json()["name"] == "Chosen Name"

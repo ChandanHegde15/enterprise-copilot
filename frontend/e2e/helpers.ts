@@ -27,6 +27,13 @@ export async function devLogin(page: Page, email: string): Promise<void> {
 
 /** Signed in with no workspace yet: create one and land on its sources page. */
 export async function createWorkspace(page: Page, name: string): Promise<string> {
+  // First sign-in: the setup form also asks for the person's name and organization.
+  const yourName = page.getByLabel('Your name')
+  await yourName.or(page.getByLabel('Workspace name')).first().waitFor()
+  if (await yourName.isVisible()) {
+    await yourName.fill('E2E Person')
+    await page.getByLabel('Your organization').fill('E2E Org')
+  }
   await page.getByLabel('Workspace name').fill(name)
   await page.getByRole('button', { name: 'Create workspace' }).click()
   await expect(page.getByRole('heading', { name: 'Sources & documents' })).toBeVisible()

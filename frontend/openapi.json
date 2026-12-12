@@ -238,6 +238,46 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Update Me",
+        "description": "Set your name and organization (shown to the members of your workspaces).",
+        "operationId": "update_me_api_v1_auth_me_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/auth/logout": {
@@ -3110,6 +3150,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Joined At"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
           }
         },
         "type": "object",
@@ -3391,6 +3442,37 @@
         "type": "object",
         "title": "PrepareResponse",
         "description": "Either ``answer`` (decided without a model) or everything the browser needs."
+      },
+      "ProfileUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
+          }
+        },
+        "type": "object",
+        "title": "ProfileUpdate",
+        "description": "The person's own profile; fields left out are kept, an empty string clears."
       },
       "PromptMessage": {
         "properties": {
@@ -3904,6 +3986,17 @@
               }
             ],
             "title": "Avatar Url"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
           }
         },
         "type": "object",
@@ -3962,6 +4055,18 @@
             "maxLength": 80,
             "minLength": 1,
             "title": "Name"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
           }
         },
         "type": "object",
@@ -3988,6 +4093,17 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
           },
           "allow_cloud_models": {
             "type": "boolean",
@@ -4026,6 +4142,18 @@
               }
             ],
             "title": "Name"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
           },
           "allow_cloud_models": {
             "anyOf": [

@@ -1,4 +1,4 @@
-import { Check, ChevronsUpDown, FileText, LogOut, MessagesSquare, Plus, Users } from 'lucide-react'
+import { Check, ChevronsUpDown, FileText, LogOut, MessagesSquare, Pencil, Plus, Users } from 'lucide-react'
 import { DropdownMenu } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate, useParams } from 'react-router'
@@ -10,6 +10,7 @@ import { cn } from '../lib/cn'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { CreateWorkspaceForm } from './CreateWorkspaceForm'
 import { Logo } from './Logo'
+import { ProfileDialog } from './ProfileDialog'
 import { ThemeToggle } from './ThemeToggle'
 import { Dialog, ErrorNotice, Skeleton } from './ui'
 import type { WorkspaceContext } from './workspace'
@@ -43,7 +44,10 @@ function WorkspaceSwitcher({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium text-slate-900">{current.name}</span>
-            <span className="block text-xs text-slate-500 capitalize">{current.role}</span>
+            <span className="block truncate text-xs text-slate-500">
+              {current.organization ? `${current.organization} · ` : ''}
+              <span className="capitalize">{current.role}</span>
+            </span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 text-slate-400" aria-hidden />
         </button>
@@ -63,7 +67,10 @@ function WorkspaceSwitcher({
               onSelect={() => navigate(`/w/${w.id}`)}
               className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm outline-none data-[highlighted]:bg-slate-100"
             >
-              <span className="min-w-0 flex-1 truncate">{w.name}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{w.name}</span>
+                {w.organization && <span className="block truncate text-xs text-slate-500">{w.organization}</span>}
+              </span>
               {w.id === current.id && <Check className="size-4 text-accent-600" aria-label="current" />}
             </DropdownMenu.Item>
           ))}
@@ -87,6 +94,7 @@ export function AppShell() {
   const me = useMe()
   const logout = useLogout()
   const [creating, setCreating] = useState(false)
+  const [editingProfile, setEditingProfile] = useState(false)
 
   const workspace = workspaces.data?.find((w) => w.id === workspaceId)
   useEffect(() => {
@@ -169,8 +177,18 @@ export function AppShell() {
             )}
             <div className="min-w-0 flex-1">
               {me.data.name && <p className="truncate text-sm font-medium">{me.data.name}</p>}
+              {me.data.organization && <p className="truncate text-xs text-slate-600">{me.data.organization}</p>}
               <p className="truncate text-xs text-slate-500">{me.data.email}</p>
             </div>
+            <button
+              type="button"
+              onClick={() => setEditingProfile(true)}
+              className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              aria-label="Edit your profile"
+              title="Edit your profile"
+            >
+              <Pencil className="size-4" />
+            </button>
             <button
               type="button"
               onClick={() => logout.mutate()}
@@ -188,6 +206,8 @@ export function AppShell() {
       <main className="min-w-0 flex-1 overflow-y-auto">
         <Outlet key={workspace.id} context={context} />
       </main>
+
+      <ProfileDialog me={me.data} open={editingProfile} onOpenChange={setEditingProfile} />
 
       <Dialog open={creating} onOpenChange={setCreating} title="New workspace">
         <CreateWorkspaceForm onDone={() => setCreating(false)} />

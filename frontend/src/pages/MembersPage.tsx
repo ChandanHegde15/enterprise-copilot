@@ -195,6 +195,46 @@ function InviteLinks({ workspaceId }: { workspaceId: string }) {
   )
 }
 
+/** Owner: the workspace's own name and the organization it belongs to. */
+function WorkspaceDetails({ workspace }: { workspace: Workspace }) {
+  const update = useUpdateWorkspace(workspace.id)
+  const [name, setName] = useState(workspace.name)
+  const [organization, setOrganization] = useState(workspace.organization ?? '')
+  const changed = name.trim() !== workspace.name || organization.trim() !== (workspace.organization ?? '')
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault()
+    update.mutate(
+      { name: name.trim(), organization: organization.trim() },
+      { onSuccess: () => toast.success('Workspace details saved') },
+    )
+  }
+
+  return (
+    <form onSubmit={onSubmit} aria-labelledby="workspace-details" className="rounded-lg border border-slate-200 bg-white p-4">
+      <h2 id="workspace-details" className="text-sm font-semibold text-slate-900">
+        Workspace details
+      </h2>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <Field label="Workspace name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+        <Field
+          label="Organization"
+          maxLength={120}
+          placeholder="e.g. Acme Corp"
+          value={organization}
+          onChange={(e) => setOrganization(e.target.value)}
+          error={update.isError ? update.error.message : null}
+        />
+      </div>
+      <div className="mt-3 flex justify-end">
+        <Button type="submit" variant="primary" size="sm" loading={update.isPending} disabled={!changed || !name.trim()}>
+          Save details
+        </Button>
+      </div>
+    </form>
+  )
+}
+
 /** Owner: delete the workspace for everyone, after typing its name. */
 function DeleteWorkspace({ workspace }: { workspace: Workspace }) {
   const remove = useDeleteWorkspace(workspace.id)
@@ -383,6 +423,8 @@ export function MembersPage() {
         </p>
       </header>
 
+      {isOwner && <WorkspaceDetails key={workspace.id + workspace.name + (workspace.organization ?? '')} workspace={workspace} />}
+
       {isOwner ? (
         <>
           <AddMemberForm workspaceId={workspace.id} />
@@ -421,7 +463,9 @@ export function MembersPage() {
                     {member.name ?? member.email}
                     {member.user_id === me.id && <span className="ml-1.5 font-normal text-slate-500">(you)</span>}
                   </p>
-                  {member.name && <p className="truncate text-xs text-slate-500">{member.email}</p>}
+                  <p className="truncate text-xs text-slate-500">
+                    {[member.name ? member.email : null, member.organization].filter(Boolean).join(' · ')}
+                  </p>
                 </div>
                 <span className="hidden text-xs text-slate-500 sm:block" title={formatDateTime(member.joined_at)}>
                   joined {formatRelative(member.joined_at)}

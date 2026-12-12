@@ -8,6 +8,7 @@ Module 6 adds sources (GitHub repositories) whose files become documents.
 Module 10 adds usage events for the per-user rate limits.
 Module 11 adds the workspace setting that allows members' own cloud models.
 Module 12 adds invitation links and the automatic sync switch of sources.
+Profiles add the person's organization and the organization a workspace belongs to.
 Every later content table will carry ``workspace_id`` so access can be enforced
 on every query (FINAL_PLAN.md, requirement R3).
 """
@@ -92,6 +93,8 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str | None] = mapped_column(String(200))
     avatar_url: Mapped[str | None] = mapped_column(String(2048))
     is_platform_admin: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    # The person's company or team, from their profile (not the name of any workspace).
+    organization: Mapped[str | None] = mapped_column(String(120))
 
     memberships: Mapped[list[WorkspaceMember]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True
@@ -108,6 +111,8 @@ class Workspace(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     # Soft delete hides the workspace immediately; a purge job removes its data afterwards.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The organization the workspace belongs to (defaults to its creator's organization).
+    organization: Mapped[str | None] = mapped_column(String(120))
     # Module 11: may members send this workspace's passages to a cloud model with their own key?
     allow_cloud_models: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 

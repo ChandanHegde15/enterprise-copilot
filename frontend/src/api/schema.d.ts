@@ -130,7 +130,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Me
+         * @description Set your name and organization (shown to the members of your workspaces).
+         */
+        patch: operations["update_me_api_v1_auth_me_patch"];
         trace?: never;
     };
     "/api/v1/auth/logout": {
@@ -1011,6 +1015,8 @@ export interface components {
              * Format: date-time
              */
             joined_at: string;
+            /** Organization */
+            organization?: string | null;
         };
         /** MessageOut */
         MessageOut: {
@@ -1107,6 +1113,16 @@ export interface components {
             evidence: components["schemas"]["EvidenceOut"][];
             /** Expires In */
             expires_in?: number | null;
+        };
+        /**
+         * ProfileUpdate
+         * @description The person's own profile; fields left out are kept, an empty string clears.
+         */
+        ProfileUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Organization */
+            organization?: string | null;
         };
         /** PromptMessage */
         PromptMessage: {
@@ -1303,6 +1319,8 @@ export interface components {
             name: string | null;
             /** Avatar Url */
             avatar_url: string | null;
+            /** Organization */
+            organization?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -1321,6 +1339,8 @@ export interface components {
         WorkspaceCreate: {
             /** Name */
             name: string;
+            /** Organization */
+            organization?: string | null;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -1337,6 +1357,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Organization */
+            organization?: string | null;
             /**
              * Allow Cloud Models
              * @default false
@@ -1355,6 +1377,8 @@ export interface components {
         WorkspaceUpdate: {
             /** Name */
             name?: string | null;
+            /** Organization */
+            organization?: string | null;
             /** Allow Cloud Models */
             allow_cloud_models?: boolean | null;
         };
@@ -1538,6 +1562,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserOut"];
+                };
+            };
+        };
+    };
+    update_me_api_v1_auth_me_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

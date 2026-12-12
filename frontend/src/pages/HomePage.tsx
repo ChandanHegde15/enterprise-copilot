@@ -54,13 +54,14 @@ export function HomePage() {
               <FolderPlus className="size-5" aria-hidden />
             </div>
             <div>
-              <h1 className="font-semibold text-slate-900">Create your first workspace</h1>
+              <h1 className="font-semibold text-slate-900">Set up your account</h1>
               <p className="text-sm text-slate-600">
-                Or ask a workspace owner to add {me.data?.email ?? 'you'}.
+                Tell us who you are, then create your first workspace. Or ask a workspace owner to add{' '}
+                {me.data?.email ?? 'you'}.
               </p>
             </div>
           </div>
-          <CreateWorkspaceForm onDone={() => setCreated(true)} />
+          <CreateWorkspaceForm withProfile onDone={() => setCreated(true)} />
         </div>
       </main>
     </div>

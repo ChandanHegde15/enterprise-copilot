@@ -11,7 +11,7 @@ Ask questions of your company's documents and get answers you can check: every s
 ## Use the live site in 2 minutes
 
 1. Open **https://enterprise-copilotai.vercel.app** and choose **Continue with Google**. (The first visit after a quiet hour can take up to a minute while the free server wakes up.)
-2. **Create a workspace** (for example "My team"). A workspace is private: only its members see its documents and answers.
+2. **Set up your account:** your name, your organization (for example "Acme Corp") and a first **workspace**, a separate collection of documents such as "HR policies". A workspace is private: only its members see its documents and answers. Change your name and organization later with the pencil next to your name; the owner can rename a workspace or change its organization on **Members**.
 3. Go to **Sources & documents** and drop in a few files: PDF, Word, PowerPoint, Excel, Markdown or text (up to 4 MB each on the public site). Or **Add GitHub repository** to index a public repository's docs. Wait until each file shows **Indexed** (a few seconds).
 4. Go to **Ask** and type a question. The answer cites its sources as **[1]**, **[2]**: click a number to open the exact passage, with the quoted words highlighted. If your documents do not cover the question, you are told so instead of getting a guess.
 5. Your conversations are kept in the **history** on the left (on a phone: the **History** button). Search them, reopen them, or delete them. Only you can see your conversations.
@@ -242,7 +242,8 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | The signed-in user; end the session |
 | `POST /api/v1/workspaces`, `GET /api/v1/workspaces` | Create a workspace (you become owner); list yours |
 | `GET /api/v1/workspaces/{id}` | One workspace (404 if you are not a member), with `allow_cloud_models` |
-| `PATCH /api/v1/workspaces/{id}` | Owner only: `{"name": "..."}` and/or `{"allow_cloud_models": true}` (may members use their own cloud API keys) |
+| `PATCH /api/v1/auth/me` | Your profile: `{"name": "Asha Rao", "organization": "Acme Corp"}` (a name you set is kept on later Google sign-ins) |
+| `PATCH /api/v1/workspaces/{id}` | Owner only: `{"name": "..."}`, `{"organization": "..."}` and/or `{"allow_cloud_models": true}` (may members use their own cloud API keys). New workspaces belong to the creator's organization unless `organization` is given |
 | `DELETE /api/v1/workspaces/{id}` | Owner only: delete the workspace and everything in it (409 while a source is syncing) |
 | `GET`, `POST /api/v1/workspaces/{id}/members` | List members; add one by email (owner only; the person must have signed in once) |
 | `DELETE /api/v1/workspaces/{id}/members/{user}` | Owner removes a member, or a member leaves (their own id); their conversations in the workspace are deleted |

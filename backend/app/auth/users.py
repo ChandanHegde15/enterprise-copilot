@@ -49,7 +49,8 @@ async def upsert_google_user(db: AsyncSession, identity: GoogleIdentity) -> User
                 raise ConflictError("Another account already uses this email address.")
         user.google_sub = identity.sub
         user.email = identity.email
-    user.name = _clean_name(identity.name) or user.name
+    # Google's name fills an empty profile only: a name the person set themselves is kept.
+    user.name = user.name or _clean_name(identity.name)
     user.avatar_url = _clean_avatar(identity.picture)
     await db.flush()
     return user

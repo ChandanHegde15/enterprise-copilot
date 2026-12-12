@@ -43,6 +43,8 @@ def _clean_name(value: str) -> str:
 
 class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+    # Left out: the creator's organization from their profile.
+    organization: str | None = Field(default=None, max_length=120)
 
     @field_validator("name")
     @classmethod
@@ -54,6 +56,7 @@ class WorkspaceUpdate(BaseModel):
     """Owner settings; fields left out are kept."""
 
     name: str | None = Field(default=None, min_length=1, max_length=80)
+    organization: str | None = Field(default=None, max_length=120)  # "" clears it
     allow_cloud_models: bool | None = None
 
     @field_validator("name")
@@ -67,6 +70,7 @@ class WorkspaceOut(BaseModel):
     name: str
     role: WorkspaceRole
     created_at: datetime
+    organization: str | None = None
     # Members may answer with their own cloud model (API key in their browser).
     allow_cloud_models: bool = False
 
@@ -81,6 +85,7 @@ class MemberOut(BaseModel):
     name: str | None
     role: WorkspaceRole
     joined_at: datetime
+    organization: str | None = None  # from the member's own profile
 
 
 @router.post(
@@ -94,7 +99,12 @@ async def create_workspace(
 ) -> WorkspaceOut:
     # Two creates at the same moment can both pass; the overshoot is at most one workspace.
     await limits.check_workspace_quota(db, settings, user.id)
-    workspace = Workspace(name=body.name, created_by=user.id)
+    organization = body.organization.strip() if body.organization is not None else None
+    workspace = Workspace(
+        name=body.name,
+        created_by=user.id,
+        organization=(organization if body.organization is not None else user.organization) or None,
+    )
     db.add(workspace)
     await db.flush()
     db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.OWNER))
@@ -128,6 +138,8 @@ async def update_workspace(
     workspace = access.workspace
     if body.name is not None:
         workspace.name = body.name
+    if body.organization is not None:
+        workspace.organization = body.organization.strip() or None
     if body.allow_cloud_models is not None:
         workspace.allow_cloud_models = body.allow_cloud_models
     await db.commit()
@@ -179,6 +191,7 @@ def _workspace_out(workspace: Workspace, role: WorkspaceRole) -> WorkspaceOut:
         name=workspace.name,
         role=role,
         created_at=workspace.created_at,
+        organization=workspace.organization,
         allow_cloud_models=workspace.allow_cloud_models,
     )
 
@@ -259,4 +272,5 @@ def _member_out(user: User, member: WorkspaceMember) -> MemberOut:
         name=user.name,
         role=member.role,
         joined_at=member.created_at,
+        organization=user.organization,
     )

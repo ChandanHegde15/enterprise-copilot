@@ -8,7 +8,8 @@ from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 
 from app.auth.deps import AppSettings, CurrentUser, DbSession
 from app.auth.google import GoogleAuthError, GoogleOAuth, LoginState
@@ -35,10 +36,34 @@ class UserOut(BaseModel):
     email: str
     name: str | None
     avatar_url: str | None
+    organization: str | None = None
 
     @classmethod
     def of(cls, user: User) -> UserOut:
-        return cls(id=user.id, email=user.email, name=user.name, avatar_url=user.avatar_url)
+        return cls(
+            id=user.id,
+            email=user.email,
+            name=user.name,
+            avatar_url=user.avatar_url,
+            organization=user.organization,
+        )
+
+
+def blank_to_none(value: str | None) -> str | None:
+    value = (value or "").strip()
+    return value or None
+
+
+class ProfileUpdate(BaseModel):
+    """The person's own profile; fields left out are kept, an empty string clears."""
+
+    name: str | None = Field(default=None, max_length=200)
+    organization: str | None = Field(default=None, max_length=120)
+
+    @field_validator("name", "organization")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return None if value is None else value.strip()
 
 
 class DevLogin(BaseModel):
@@ -163,6 +188,21 @@ async def dev_login(
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser) -> UserOut:
     return UserOut.of(user)
+
+
+@router.patch("/me", response_model=UserOut)
+async def update_me(body: ProfileUpdate, user: CurrentUser, db: DbSession) -> UserOut:
+    """Set your name and organization (shown to the members of your workspaces)."""
+    row = await db.scalar(select(User).where(User.id == user.id))
+    if row is None:  # pragma: no cover - the session's user exists
+        raise NotFoundError()
+    if body.name is not None:
+        row.name = blank_to_none(body.name)
+    if body.organization is not None:
+        row.organization = blank_to_none(body.organization)
+    await db.commit()
+    await db.refresh(row)
+    return UserOut.of(row)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
