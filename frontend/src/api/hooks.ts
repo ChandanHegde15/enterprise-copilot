@@ -6,7 +6,6 @@ import {
   api,
   askStream,
   type AskResponse,
-  type AskStreamHandlers,
   type Conversation,
   type ConversationDetail,
   type DocumentInfo,
@@ -20,7 +19,10 @@ import {
   type Usage,
   type User,
   type Workspace,
+  type WorkspaceUpdate,
 } from './client'
+import { askWithBrowserModel, type BrowserAskHandlers } from '../lib/askWithBrowserModel'
+import { forgetApiKey, getModelSettings } from '../lib/modelSettings'
 
 /** How often to re-check documents and sources while something is still in progress. */
 export const POLL_MS = 1500
@@ -98,7 +100,11 @@ export function useLogout() {
   const client = useQueryClient()
   return useMutation({
     mutationFn: () => api<void>('/auth/logout', { method: 'POST' }),
-    onMutate: () => setSignedOutOnPurpose(true),
+    onMutate: () => {
+      setSignedOutOnPurpose(true)
+      // An API key not explicitly remembered on this device goes with the session.
+      if (!getModelSettings().rememberKey) forgetApiKey()
+    },
     onSettled: () => setSignedInUser(client, null),
   })
 }
@@ -122,6 +128,21 @@ export function useCreateWorkspace() {
       void client.invalidateQueries({ queryKey: keys.workspaces, exact: true })
     },
     onSettled: () => refreshUsage(client),
+  })
+}
+
+/** Owner settings: rename, or allow members' own cloud models. */
+export function useUpdateWorkspace(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: WorkspaceUpdate) =>
+      api<Workspace>(`/workspaces/${workspaceId}`, { method: 'PATCH', body }),
+    onSuccess: (updated) => {
+      client.setQueryData<Workspace[]>(keys.workspaces, (old) =>
+        (old ?? []).map((w) => (w.id === updated.id ? updated : w)),
+      )
+      void client.invalidateQueries({ queryKey: keys.workspaces, exact: true })
+    },
   })
 }
 
@@ -314,16 +335,27 @@ export function useAsk(workspaceId: string) {
       question,
       onStage,
       onClaim,
+      onModelError,
     }: {
       conversationId: string | undefined
       question: string
-    } & AskStreamHandlers): Promise<AskResponse & { conversationId: string }> => {
+    } & BrowserAskHandlers): Promise<AskResponse & { conversationId: string }> => {
       const id =
         conversationId ??
         (await api<Conversation>(`/workspaces/${workspaceId}/conversations`, {
           method: 'POST',
           body: {},
         })).id
+      const settings = getModelSettings()
+      if (settings.kind !== 'none') {
+        // The visitor's own model, called by this browser; the server still searches and checks.
+        const result = await askWithBrowserModel(workspaceId, id, question, settings, {
+          onStage,
+          onClaim,
+          onModelError,
+        })
+        return { ...result, conversationId: id }
+      }
       // Streamed: stages and verified claims show while the answer is written.
       const result = await askStream(
         `/workspaces/${workspaceId}/conversations/${id}/messages/stream`,

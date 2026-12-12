@@ -42,4 +42,33 @@ describe('MembersPage', () => {
     expect(screen.queryByRole('button', { name: 'Add member' })).not.toBeInTheDocument()
     expect(members).toHaveLength(2)
   })
+
+  it("lets the owner allow members' own cloud API keys", async () => {
+    const user = userEvent.setup()
+    let sent: unknown = null
+    let allowed = false
+    server.use(
+      http.get(`${API}/workspaces`, () => HttpResponse.json([{ ...workspace, allow_cloud_models: allowed }])),
+      http.patch(`${API}/workspaces/:ws`, async ({ request }) => {
+        sent = await request.json()
+        allowed = true
+        return HttpResponse.json({ ...workspace, allow_cloud_models: true })
+      }),
+    )
+    renderApp(`/w/${WS}/members`)
+    const toggle = await screen.findByRole('switch', { name: /own cloud API keys/ })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+
+    await user.click(toggle)
+
+    expect(await screen.findByText('Members may now use their own cloud API keys')).toBeInTheDocument()
+    expect(sent).toEqual({ allow_cloud_models: true })
+    expect(await screen.findByRole('switch', { name: /own cloud API keys/ })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('shows the cloud setting to members without letting them change it', async () => {
+    server.use(http.get(`${API}/workspaces`, () => HttpResponse.json([{ ...workspace, role: 'member' }])))
+    renderApp(`/w/${WS}/members`)
+    expect(await screen.findByRole('switch', { name: /own cloud API keys/ })).toBeDisabled()
+  })
 })

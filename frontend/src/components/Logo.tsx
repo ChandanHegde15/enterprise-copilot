@@ -13,7 +13,7 @@ export function Logo({ inverted = false }: { inverted?: boolean }) {
         />
         <circle cx="23" cy="22" r="3" fill="#f5a524" />
       </svg>
-      <span className={cn('font-semibold tracking-tight', inverted ? 'text-white' : 'text-slate-900')}>
+      <span className={cn('font-semibold tracking-tight', inverted ? 'text-on-accent' : 'text-slate-900')}>
         Enterprise Copilot
       </span>
     </span>

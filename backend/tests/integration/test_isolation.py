@@ -43,6 +43,7 @@ WS = "/api/v1/workspaces/{workspace_id}"
 # are filled with A's IDs. Bodies are valid, so a 404 can only come from the access check.
 ROUTES: dict[tuple[str, str], dict[str, Any]] = {
     ("GET", WS): {},
+    ("PATCH", WS): {"json": {"name": "Taken over", "allow_cloud_models": True}},
     ("GET", f"{WS}/members"): {},
     ("POST", f"{WS}/members"): {"json": {"email": "__B_EMAIL__"}},
     ("GET", f"{WS}/documents"): {},
@@ -70,6 +71,13 @@ ROUTES: dict[tuple[str, str], dict[str, Any]] = {
     },
     ("POST", f"{WS}/conversations/{{conversation_id}}/messages/stream"): {
         "json": {"question": "When does Project Falcon launch?"}
+    },
+    ("POST", f"{WS}/conversations/{{conversation_id}}/messages/prepare"): {
+        "json": {"question": "When does Project Falcon launch?", "model_kind": "local"}
+    },
+    # The ticket is checked after the conversation: an outsider never gets that far.
+    ("POST", f"{WS}/conversations/{{conversation_id}}/messages/complete"): {
+        "json": {"ticket": "x.y", "reply": "{}", "model": "probe", "error": None}
     },
     ("POST", f"{WS}/messages/{{message_id}}/feedback"): {"json": {"rating": -1}},
 }
@@ -155,6 +163,7 @@ def _snapshot(api: TestClient, headers: dict[str, str], ids: dict[str, str]) -> 
         return response.json()
 
     return {
+        "workspace": get(""),
         "members": get("/members"),
         "documents": get("/documents"),
         "sources": get("/sources"),

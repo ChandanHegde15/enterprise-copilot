@@ -9,9 +9,12 @@ import { AnswerView, ClaimList } from '../components/chat/AnswerView'
 import { Composer } from '../components/chat/Composer'
 import { ConversationList } from '../components/chat/ConversationList'
 import { EvidencePanel } from '../components/chat/EvidencePanel'
+import { ModelBadge } from '../components/chat/ModelDialog'
 import { Button, ErrorNotice, Skeleton } from '../components/ui'
 import { useWorkspace } from '../components/workspace'
 import { cn } from '../lib/cn'
+import { modelSummary, useModelSettings } from '../lib/modelSettings'
+import { toast } from 'sonner'
 
 /** Seconds since `active` became true; for the progress indicator. */
 function useElapsed(active: boolean): number {
@@ -35,7 +38,7 @@ function Question({ text, muted = false }: { text: string; muted?: boolean }) {
         data-testid="question"
         className={cn(
           'max-w-[85%] rounded-lg rounded-br-sm px-4 py-2.5 text-sm whitespace-pre-wrap',
-          muted ? 'bg-slate-200 text-slate-600' : 'bg-accent-600 text-white',
+          muted ? 'bg-slate-200 text-slate-600' : 'bg-accent-600 text-on-accent',
         )}
       >
         {text}
@@ -53,13 +56,18 @@ interface Pending {
 /** The answer while it is made: the stage, then each verified point as the model finishes it. */
 function Thinking({ pending, onOpenCitation }: { pending: Pending; onOpenCitation: (citation: Citation) => void }) {
   const seconds = useElapsed(true)
+  const settings = useModelSettings()
   const citations = [...new Map(pending.claims.flatMap((c) => c.citations).map((c) => [c.number, c])).values()]
   const label =
     pending.stage === 'searching'
       ? 'Searching your documents…'
-      : seconds < 25 || pending.claims.length > 0
-        ? 'Writing an answer from the passages found…'
-        : 'Still working: the model may be starting up. If it is unavailable, matching passages are shown instead.'
+      : settings.kind !== 'none'
+        ? seconds < 25 || pending.claims.length > 0
+          ? `Your model is writing the answer (${modelSummary(settings)})…`
+          : 'Still waiting for your model: it may be loading. If it fails, matching passages are shown instead.'
+        : seconds < 25 || pending.claims.length > 0
+          ? 'Writing an answer from the passages found…'
+          : 'Still working: the model may be starting up. If it is unavailable, matching passages are shown instead.'
   return (
     <div className="space-y-3 rounded-lg border border-slate-200 bg-white px-4 py-3 shadow-sm" data-testid="answer-in-progress">
       {pending.claims.length > 0 && (
@@ -135,6 +143,10 @@ function ChatThread({ workspaceId, conversationId }: { workspaceId: string; conv
         question,
         onStage: (stage) => setPending((p) => (p ? { ...p, stage } : p)),
         onClaim: (claim) => setPending((p) => (p ? { ...p, claims: [...p.claims, claim] } : p)),
+        onModelError: (error) =>
+          toast.warning('Your model could not answer', {
+            description: `${error.message} Showing quoted passages instead.`,
+          }),
       },
       {
         onSuccess: (result) => {
@@ -255,7 +267,7 @@ function HistoryDrawer({ workspaceId, currentId }: { workspaceId: string; curren
         </Button>
       </RadixDialog.Trigger>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-slate-900/40 lg:hidden" />
+        <RadixDialog.Overlay className="fixed inset-0 z-40 bg-black/50 lg:hidden" />
         <RadixDialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-white shadow-2xl focus:outline-none lg:hidden">
           <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
             <RadixDialog.Title className="text-sm font-semibold text-slate-900">Your conversations</RadixDialog.Title>
@@ -281,7 +293,7 @@ function HistoryDrawer({ workspaceId, currentId }: { workspaceId: string; curren
 }
 
 export function ChatPage() {
-  const { workspace } = useWorkspace()
+  const { workspace, isOwner } = useWorkspace()
   const { conversationId } = useParams()
   const navigate = useNavigate()
 
@@ -295,8 +307,12 @@ export function ChatPage() {
         />
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="border-b border-slate-200 bg-white px-4 py-2 lg:hidden">
-          <HistoryDrawer workspaceId={workspace.id} currentId={conversationId} />
+        <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-2">
+          <div className="lg:hidden">
+            <HistoryDrawer workspaceId={workspace.id} currentId={conversationId} />
+          </div>
+          <span className="hidden text-xs text-slate-500 sm:inline lg:ml-2">Answers from</span>
+          <ModelBadge workspace={workspace} isOwner={isOwner} />
         </div>
         <div className="min-h-0 flex-1">
           <ChatThread key={conversationId ?? 'new'} workspaceId={workspace.id} conversationId={conversationId} />

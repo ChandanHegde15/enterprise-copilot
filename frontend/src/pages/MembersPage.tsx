@@ -1,10 +1,12 @@
-import { Crown, UserPlus, Users } from 'lucide-react'
+import { Cloud, Crown, UserPlus, Users } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 
-import { useAddMember, useMembers } from '../api/hooks'
+import type { Workspace } from '../api/client'
+import { useAddMember, useMembers, useUpdateWorkspace } from '../api/hooks'
 import { Badge, Button, ErrorNotice, Field, Skeleton } from '../components/ui'
 import { useWorkspace } from '../components/workspace'
+import { cn } from '../lib/cn'
 import { formatDateTime, formatRelative } from '../lib/format'
 
 function AddMemberForm({ workspaceId }: { workspaceId: string }) {
@@ -53,6 +55,57 @@ function AddMemberForm({ workspaceId }: { workspaceId: string }) {
   )
 }
 
+/** Owner setting: may members send this workspace's passages to a cloud model with their key? */
+function CloudModelsSetting({ workspace, isOwner }: { workspace: Workspace; isOwner: boolean }) {
+  const update = useUpdateWorkspace(workspace.id)
+  const allowed = workspace.allow_cloud_models ?? false
+  const toggle = () =>
+    update.mutate(
+      { allow_cloud_models: !allowed },
+      {
+        onSuccess: (saved) =>
+          toast.success(saved.allow_cloud_models ? 'Members may now use their own cloud API keys' : 'Cloud models are now off for this workspace'),
+        onError: (error) => toast.error(error.message),
+      },
+    )
+  return (
+    <section aria-labelledby="cloud-models" className="rounded-lg border border-slate-200 bg-white p-4">
+      <div className="flex items-start gap-3">
+        <Cloud className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h2 id="cloud-models" className="text-sm font-semibold text-slate-900">
+            Members may use their own cloud API keys
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+            Answers can be written by a model each member chooses. A local model keeps passages on their computer. With a cloud key (OpenAI, Groq, Gemini…), the passages found for each question are sent from their browser to that provider. Keys never reach this server.
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={allowed}
+          aria-labelledby="cloud-models"
+          disabled={!isOwner || update.isPending}
+          onClick={toggle}
+          title={isOwner ? undefined : 'Only the workspace owner can change this'}
+          className={cn(
+            'relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+            allowed ? 'bg-accent-600' : 'bg-slate-300',
+          )}
+        >
+          <span
+            className={cn(
+              'inline-block size-4 rounded-full bg-[#ffffff] shadow transition-transform',
+              allowed ? 'translate-x-4.5' : 'translate-x-0.5',
+            )}
+          />
+        </button>
+      </div>
+      {!isOwner && <p className="mt-2 pl-7 text-xs text-slate-500">Only the workspace owner can change this.</p>}
+    </section>
+  )
+}
+
 export function MembersPage() {
   const { workspace, me, isOwner } = useWorkspace()
   const members = useMembers(workspace.id)
@@ -75,6 +128,8 @@ export function MembersPage() {
           Ask them to add your colleague.
         </p>
       )}
+
+      <CloudModelsSetting workspace={workspace} isOwner={isOwner} />
 
       {members.isPending ? (
         <div className="space-y-2">

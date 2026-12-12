@@ -49,7 +49,7 @@ export function CitationChip({
           'mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded px-1 align-baseline text-[11px] font-semibold',
           'ring-1 ring-inset transition-colors',
           active
-            ? 'bg-accent-600 text-white ring-accent-600'
+            ? 'bg-accent-600 text-on-accent ring-accent-600'
             : 'bg-accent-50 text-accent-700 ring-accent-200 hover:bg-accent-100',
         )}
       >

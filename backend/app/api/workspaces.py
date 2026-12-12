@@ -20,16 +20,32 @@ from app.workspaces.access import MemberAccess
 router = APIRouter(prefix="/api/v1/workspaces", tags=["workspaces"])
 
 
+def _clean_name(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("name must not be blank")
+    return value
+
+
 class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
     @field_validator("name")
     @classmethod
     def _strip(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("name must not be blank")
-        return value
+        return _clean_name(value)
+
+
+class WorkspaceUpdate(BaseModel):
+    """Owner settings; fields left out are kept."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    allow_cloud_models: bool | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _strip(cls, value: str | None) -> str | None:
+        return None if value is None else _clean_name(value)
 
 
 class WorkspaceOut(BaseModel):
@@ -37,6 +53,8 @@ class WorkspaceOut(BaseModel):
     name: str
     role: WorkspaceRole
     created_at: datetime
+    # Members may answer with their own cloud model (API key in their browser).
+    allow_cloud_models: bool = False
 
 
 class MemberAdd(BaseModel):
@@ -68,12 +86,7 @@ async def create_workspace(
     db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.OWNER))
     await db.commit()
     await db.refresh(workspace)
-    return WorkspaceOut(
-        id=workspace.id,
-        name=workspace.name,
-        role=WorkspaceRole.OWNER,
-        created_at=workspace.created_at,
-    )
+    return _workspace_out(workspace, WorkspaceRole.OWNER)
 
 
 @router.get("", response_model=list[WorkspaceOut])
@@ -84,16 +97,38 @@ async def list_workspaces(user: CurrentUser, db: DbSession) -> list[WorkspaceOut
         .where(WorkspaceMember.user_id == user.id, Workspace.deleted_at.is_(None))
         .order_by(Workspace.created_at, Workspace.id)
     )
-    return [
-        WorkspaceOut(id=ws.id, name=ws.name, role=WorkspaceRole(role), created_at=ws.created_at)
-        for ws, role in rows
-    ]
+    return [_workspace_out(ws, WorkspaceRole(role)) for ws, role in rows]
 
 
 @router.get("/{workspace_id}", response_model=WorkspaceOut)
 async def get_workspace(access: MemberAccess) -> WorkspaceOut:
-    ws = access.workspace
-    return WorkspaceOut(id=ws.id, name=ws.name, role=access.role, created_at=ws.created_at)
+    return _workspace_out(access.workspace, access.role)
+
+
+@router.patch("/{workspace_id}", response_model=WorkspaceOut)
+async def update_workspace(
+    body: WorkspaceUpdate, access: MemberAccess, db: DbSession
+) -> WorkspaceOut:
+    """Rename the workspace or change its settings (owner only)."""
+    access.require_owner()
+    workspace = access.workspace
+    if body.name is not None:
+        workspace.name = body.name
+    if body.allow_cloud_models is not None:
+        workspace.allow_cloud_models = body.allow_cloud_models
+    await db.commit()
+    await db.refresh(workspace)
+    return _workspace_out(workspace, access.role)
+
+
+def _workspace_out(workspace: Workspace, role: WorkspaceRole) -> WorkspaceOut:
+    return WorkspaceOut(
+        id=workspace.id,
+        name=workspace.name,
+        role=role,
+        created_at=workspace.created_at,
+        allow_cloud_models=workspace.allow_cloud_models,
+    )
 
 
 @router.get("/{workspace_id}/members", response_model=list[MemberOut])

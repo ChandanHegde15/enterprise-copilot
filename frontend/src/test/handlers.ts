@@ -27,6 +27,25 @@ export function sse(events: [string, unknown][], gapMs = 40) {
   return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
 }
 
+/** A streamed OpenAI-compatible chat completion (what Ollama and cloud providers send): the
+ * reply cut into pieces, then `finish` and `[DONE]`. */
+export function chatStream(reply: string, { pieceChars = 12, gapMs = 15, finish = 'stop' } = {}) {
+  const encoder = new TextEncoder()
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      for (let i = 0; i < reply.length; i += pieceChars) {
+        await new Promise((resolve) => setTimeout(resolve, gapMs))
+        const event = { choices: [{ index: 0, delta: { content: reply.slice(i, i + pieceChars) }, finish_reason: null }] }
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`))
+      }
+      const last = { choices: [{ index: 0, delta: {}, finish_reason: finish }] }
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify(last)}\n\ndata: [DONE]\n\n`))
+      controller.close()
+    },
+  })
+  return new HttpResponse(body, { headers: { 'Content-Type': 'text/event-stream' } })
+}
+
 /** A signed-in owner with one workspace and nothing in it. Tests override what they need. */
 export const baseHandlers = [
   http.get(`${API}/auth/me`, () => HttpResponse.json(me)),

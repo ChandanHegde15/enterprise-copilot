@@ -76,7 +76,8 @@ test('owner adds a member; the member cannot add others', async ({ page, browser
   await expect(page.getByTestId('member-row')).toHaveCount(2)
 
   await memberPage.goto(`/w/${workspaceId}/members`)
-  await expect(memberPage.getByText('Only the workspace owner')).toBeVisible()
+  await expect(memberPage.getByText(/Only the workspace owner .* can add members/)).toBeVisible()
+  await expect(memberPage.getByRole('switch', { name: /own cloud API keys/ })).toBeDisabled()
   await expect(memberPage.getByRole('button', { name: 'Add member' })).toHaveCount(0)
   await memberContext.close()
 })

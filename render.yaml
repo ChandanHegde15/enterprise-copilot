@@ -59,6 +59,10 @@ services:
         value: '{"chat_template_kwargs": {"enable_thinking": false}}'
       - key: LLM_TIMEOUT_S # fall back before the proxy gives up on a cold or stopped model
         value: "25"
+      # Bring your own model: signs the tickets of answers written by a visitor's model in
+      # their browser. Generated once by Render, so tickets survive restarts and deploys.
+      - key: ANSWER_TOKEN_SECRET
+        generateValue: true
       # Memory: the free server has 512 MB
       - key: RERANK_ENABLED
         value: "false"

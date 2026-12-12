@@ -182,7 +182,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Workspace
+         * @description Rename the workspace or change its settings (owner only).
+         */
+        patch: operations["update_workspace_api_v1_workspaces__workspace_id__patch"];
         trace?: never;
     };
     "/api/v1/workspaces/{workspace_id}/members": {
@@ -493,6 +497,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/conversations/{conversation_id}/messages/prepare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare Browser Answer
+         * @description Search and build the prompt for an answer the browser's model will write.
+         */
+        post: operations["prepare_browser_answer_api_v1_workspaces__workspace_id__conversations__conversation_id__messages_prepare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/conversations/{conversation_id}/messages/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete Browser Answer
+         * @description Check the browser model's reply against the ticket's passages and store the answer.
+         */
+        post: operations["complete_browser_answer_api_v1_workspaces__workspace_id__conversations__conversation_id__messages_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/usage": {
         parameters: {
             query?: never;
@@ -565,6 +609,17 @@ export interface components {
             text: string;
             /** Sources */
             sources: number[];
+        };
+        /** CompleteIn */
+        CompleteIn: {
+            /** Ticket */
+            ticket: string;
+            /** Reply */
+            reply?: string | null;
+            /** Model */
+            model: string;
+            /** Error */
+            error?: ("timeout" | "unreachable" | "http_error" | "bad_response" | "empty_reply" | "truncated") | null;
         };
         /** ConversationCreate */
         ConversationCreate: {
@@ -659,6 +714,29 @@ export interface components {
          * @enum {string}
          */
         DocumentStatus: "processing" | "ready" | "indexed" | "failed";
+        /** EvidenceOut */
+        EvidenceOut: {
+            /** Id */
+            id: string;
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Filename */
+            filename: string;
+            /** Page */
+            page: number | null;
+            /** Heading */
+            heading: string | null;
+            /** Text */
+            text: string;
+        };
         /** FeedbackIn */
         FeedbackIn: {
             /**
@@ -783,6 +861,47 @@ export interface components {
             before: components["schemas"]["ChunkOut"][];
             /** After */
             after: components["schemas"]["ChunkOut"][];
+        };
+        /** PrepareIn */
+        PrepareIn: {
+            /** Question */
+            question: string;
+            /**
+             * Model Kind
+             * @enum {string}
+             */
+            model_kind: "local" | "cloud";
+        };
+        /**
+         * PrepareResponse
+         * @description Either ``answer`` (decided without a model) or everything the browser needs.
+         */
+        PrepareResponse: {
+            answer?: components["schemas"]["AskResponse"] | null;
+            /** Ticket */
+            ticket?: string | null;
+            /**
+             * Messages
+             * @default []
+             */
+            messages: components["schemas"]["PromptMessage"][];
+            /**
+             * Evidence
+             * @default []
+             */
+            evidence: components["schemas"]["EvidenceOut"][];
+            /** Expires In */
+            expires_in?: number | null;
+        };
+        /** PromptMessage */
+        PromptMessage: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "system" | "user";
+            /** Content */
+            content: string;
         };
         /**
          * ProvidersOut
@@ -994,12 +1113,27 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Allow Cloud Models
+             * @default false
+             */
+            allow_cloud_models: boolean;
         };
         /**
          * WorkspaceRole
          * @enum {string}
          */
         WorkspaceRole: "owner" | "member";
+        /**
+         * WorkspaceUpdate
+         * @description Owner settings; fields left out are kept.
+         */
+        WorkspaceUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Allow Cloud Models */
+            allow_cloud_models?: boolean | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1272,6 +1406,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_workspace_api_v1_workspaces__workspace_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceUpdate"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2160,6 +2329,97 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    prepare_browser_answer_api_v1_workspaces__workspace_id__conversations__conversation_id__messages_prepare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrepareIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrepareResponse"];
+                };
+            };
+            /** @description Cloud models are not allowed in this workspace */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Question rate limit reached (see Retry-After) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    complete_browser_answer_api_v1_workspaces__workspace_id__conversations__conversation_id__messages_complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AskResponse"];
+                };
+            };
+            /** @description This ticket was already used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The ticket is invalid or has expired */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -10,6 +10,7 @@ import { cn } from '../lib/cn'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { CreateWorkspaceForm } from './CreateWorkspaceForm'
 import { Logo } from './Logo'
+import { ThemeToggle } from './ThemeToggle'
 import { Dialog, ErrorNotice, Skeleton } from './ui'
 import type { WorkspaceContext } from './workspace'
 
@@ -137,6 +138,7 @@ export function AppShell() {
       <aside className="flex shrink-0 flex-col gap-4 border-b border-slate-200 bg-white p-4 md:w-64 md:border-r md:border-b-0">
         <div className="flex items-center justify-between">
           <Logo />
+          <ThemeToggle />
         </div>
         {switcher}
         <nav aria-label="Workspace" className="flex gap-1 md:flex-col">

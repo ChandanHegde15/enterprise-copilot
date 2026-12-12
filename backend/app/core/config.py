@@ -133,6 +133,11 @@ class Settings(BaseSettings):
     # Below this cosine similarity (best passage vs question) the answer is "insufficient
     # evidence" and the model is not called. Calibrated for bge-small-en-v1.5.
     min_evidence_score: float = Field(default=0.6, ge=-1, le=1)
+    # Bring your own model (Module 11): the browser calls the visitor's model; the server signs
+    # which passages it handed out (a ticket) and checks the reply. Empty secret: a random one
+    # per process (tickets then stop working after a restart, which only costs a retry).
+    answer_token_secret: SecretStr = SecretStr("")
+    answer_token_ttl_s: int = Field(default=600, ge=30, le=3600)
 
     # GitHub connector (Module 6): public repositories. Without a token GitHub allows 60 API
     # calls per hour; a sync needs 2 (file contents come from raw.githubusercontent.com).

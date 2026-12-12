@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -11,7 +12,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.answers.llm import LLMProvider, OpenAICompatibleLLM
-from app.api import auth, conversations, documents, health, search, sources, usage, workspaces
+from app.api import (
+    auth,
+    browser_answers,  # noqa: F401  (adds its routes to the conversations router)
+    conversations,
+    documents,
+    health,
+    search,
+    sources,
+    usage,
+    workspaces,
+)
 from app.auth.google import GoogleOAuth
 from app.connectors.github import GitHubAPI, GitHubClient
 from app.connectors.sync import SourceSyncer
@@ -94,6 +105,10 @@ def create_app(
     app.state.embedder = embedder
     app.state.llm = llm if settings.llm_enabled else None  # None: extractive answers only
     app.state.github = github
+    # Signs the tickets of answers written by a visitor's own model (Module 11).
+    app.state.answer_token_secret = (
+        settings.answer_token_secret.get_secret_value().encode() or secrets.token_bytes(32)
+    )
 
     app.add_middleware(
         CORSMiddleware,

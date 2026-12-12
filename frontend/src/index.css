@@ -8,16 +8,70 @@
   --color-accent-50: #eef4fb;
   --color-accent-100: #d9e6f5;
   --color-accent-200: #b4cdea;
+  --color-accent-400: #5b8fcf;
   --color-accent-500: #2f6db5;
   --color-accent-600: #245a99;
   --color-accent-700: #1e4a7e;
+  --color-accent-800: #183d68;
   --color-accent-900: #142f50;
+  /* Text on a coloured background (buttons, the user's question bubble); never remapped. */
+  --color-on-accent: #ffffff;
+  /* The login page's brand panel stays dark in both themes. */
+  --color-brand: #142f50;
 
   --animate-progress: progress 1.2s ease-in-out infinite;
   @keyframes progress {
     0% { transform: translateX(-100%); }
     100% { transform: translateX(250%); }
   }
+}
+
+/*
+ * Dark theme: the same utilities, different colours. Components use white surfaces, slate
+ * text and borders, and light status tints; here those variables are remapped (surfaces dark,
+ * text light, tints deep), so every component follows without `dark:` variants.
+ */
+:root.dark {
+  --color-white: oklch(21.5% 0.028 262);
+  --color-slate-50: oklch(16.5% 0.026 264);
+  --color-slate-100: oklch(26% 0.03 262);
+  --color-slate-200: oklch(31% 0.032 260);
+  --color-slate-300: oklch(39% 0.036 258);
+  --color-slate-400: oklch(56% 0.035 257);
+  --color-slate-500: oklch(69% 0.03 257);
+  --color-slate-600: oklch(77% 0.025 256);
+  --color-slate-700: oklch(84% 0.018 255);
+  --color-slate-800: oklch(90% 0.012 255);
+  --color-slate-900: oklch(95% 0.006 250);
+  --color-slate-950: oklch(98% 0.003 248);
+
+  --color-accent-50: oklch(27% 0.05 255);
+  --color-accent-100: oklch(32% 0.065 255);
+  --color-accent-200: oklch(42% 0.08 255);
+  --color-accent-400: oklch(70% 0.11 255);
+  --color-accent-500: oklch(58% 0.13 255);
+  --color-accent-600: oklch(52% 0.13 255);
+  --color-accent-700: oklch(78% 0.09 255);
+  --color-accent-800: oklch(84% 0.07 255);
+
+  --color-red-50: oklch(26% 0.06 25);
+  --color-red-200: oklch(40% 0.1 25);
+  --color-red-400: oklch(70% 0.16 22);
+  --color-red-500: oklch(65% 0.19 22);
+  --color-red-700: oklch(80% 0.11 20);
+  --color-red-800: oklch(86% 0.08 20);
+
+  --color-amber-50: oklch(27% 0.05 70);
+  --color-amber-200: oklch(42% 0.08 70);
+  --color-amber-300: oklch(52% 0.1 70);
+  --color-amber-700: oklch(82% 0.11 80);
+  --color-amber-800: oklch(87% 0.09 85);
+  --color-amber-900: oklch(91% 0.07 90);
+
+  --color-emerald-50: oklch(26% 0.05 160);
+  --color-emerald-200: oklch(40% 0.07 160);
+  --color-emerald-700: oklch(80% 0.12 160);
+  --color-emerald-800: oklch(86% 0.09 160);
 }
 
 @layer base {
@@ -32,5 +86,10 @@
   }
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-accent-500;
+  }
+  /* Highlighted quotes (<mark>) keep their contrast in dark mode. */
+  :root.dark mark {
+    background-color: oklch(45% 0.09 85);
+    color: var(--color-slate-950);
   }
 }

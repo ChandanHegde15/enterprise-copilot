@@ -9,7 +9,9 @@ export function fallbackExplanation(reason: string | null | undefined): string {
       return 'The language model took too long to reply (it may be starting up), so here are the best matching passages.'
     case 'model_unreachable':
     case 'model_http_error':
-      return 'The language model is offline right now, so here are the best matching passages.'
+      return 'The language model could not be reached (or refused the request), so here are the best matching passages.'
+    case 'model_evidence_changed':
+      return 'A document changed while the answer was being written, so here are the best matching passages from the current documents.'
     case 'model_invalid_json':
     case 'model_bad_response':
     case 'model_truncated':

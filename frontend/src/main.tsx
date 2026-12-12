@@ -3,10 +3,11 @@ import { Tooltip } from 'radix-ui'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
-import { Toaster } from 'sonner'
 
 import { ApiError, onUnauthorized } from './api/client'
 import { keys, setSignedInUser } from './api/hooks'
+import { ThemedToaster } from './components/ThemeToggle'
+import { initTheme } from './lib/theme'
 import { router } from './router'
 import './index.css'
 
@@ -22,6 +23,8 @@ const queryClient = new QueryClient({
   },
 })
 
+initTheme()
+
 // Any 401 (an expired session) sends the user back to the login page.
 onUnauthorized(() => {
   if (queryClient.getQueryData(keys.me) !== null) setSignedInUser(queryClient, null)
@@ -32,7 +35,7 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <Tooltip.Provider delayDuration={250}>
         <RouterProvider router={router} />
-        <Toaster position="top-right" richColors closeButton />
+        <ThemedToaster />
       </Tooltip.Provider>
     </QueryClientProvider>
   </StrictMode>,

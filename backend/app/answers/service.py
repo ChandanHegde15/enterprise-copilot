@@ -120,6 +120,15 @@ async def retrieve_evidence(
     )
 
 
+def weak_evidence_reason(evidence: Evidence, settings: Settings) -> str | None:
+    """Why no model should be asked (``no_passages``, ``weak_evidence``), or ``None``."""
+    if not evidence.hits:
+        return "no_passages"
+    if evidence.score is None or evidence.score < settings.min_evidence_score:
+        return "weak_evidence"
+    return None
+
+
 async def compose_answer(
     llm: LLMProvider | None,
     settings: Settings,
@@ -180,10 +189,9 @@ async def compose_answer(
         return outcome
 
     # Step 4: weak evidence → "insufficient evidence" without asking the model to guess.
-    if not evidence.hits:
-        return finish(AnswerStatus.INSUFFICIENT_EVIDENCE, None, model=None, reason="no_passages")
-    if evidence.score is None or evidence.score < settings.min_evidence_score:
-        return finish(AnswerStatus.INSUFFICIENT_EVIDENCE, None, model=None, reason="weak_evidence")
+    weak = weak_evidence_reason(evidence, settings)
+    if weak is not None:
+        return finish(AnswerStatus.INSUFFICIENT_EVIDENCE, None, model=None, reason=weak)
 
     def fallback(reason: str) -> AnswerOutcome:
         # Without the model, nothing reads the passages for meaning: if the question's words

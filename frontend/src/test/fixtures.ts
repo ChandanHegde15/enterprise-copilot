@@ -8,7 +8,7 @@ export const NOW = '2026-12-09T10:00:00Z'
 
 export const me: User = { id: 'u-owner', email: 'owner@example.com', name: 'Olivia Owner', avatar_url: null }
 
-export const workspace: Workspace = { id: WS, name: 'Acme handbook', role: 'owner', created_at: NOW }
+export const workspace: Workspace = { id: WS, name: 'Acme handbook', role: 'owner', created_at: NOW, allow_cloud_models: false }
 
 export function document(overrides: Partial<DocumentInfo> = {}): DocumentInfo {
   return {

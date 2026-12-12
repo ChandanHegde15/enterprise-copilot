@@ -1,10 +1,68 @@
 # Enterprise Copilot
 
-Ask questions of your company's documents and get answers you can check: every sentence cites the passage it came from, each team sees only its own workspace, and the model is self-hosted (no third-party AI APIs).
+Ask questions of your company's documents and get answers you can check: every sentence cites the passage it came from, each team sees only its own workspace, and nothing is sent to an AI provider unless you choose to.
 
-**Live demo: https://enterprise-copilotai.vercel.app** (sign in with Google). The free deployment has no GPU, so the public site answers with quoted, cited passages; generated answers from Qwen3 run locally ([why](#deployment)).
+**Live demo: https://enterprise-copilotai.vercel.app** (sign in with Google). Out of the box it answers with quoted, cited passages (no model, nothing leaves the server). In one click you can let **your own model** write the answers instead: a free local model on your computer, or your own API key. The server still does the retrieval and checks every citation ([how](#use-your-own-model)).
+
+**Contents:** [Use the live site](#use-the-live-site-in-2-minutes) · [Use your own model](#use-your-own-model) · [Your data and privacy](#your-data-and-privacy) · [Requirements](#what-companies-ask-for-and-how-it-is-met) · [Architecture](#architecture) · [Results](#measured-results) · [Security](#security) · [Run locally](#run-locally-windows--macos--linux) · [API](#api) · [Deploy your own](#deployment) · [Tests](#tests)
 
 ![Answer with a citation open in the evidence panel](docs/screenshots/chat-evidence.png)
+
+## Use the live site in 2 minutes
+
+1. Open **https://enterprise-copilotai.vercel.app** and choose **Continue with Google**. (The first visit after a quiet hour can take up to a minute while the free server wakes up.)
+2. **Create a workspace** (for example "My team"). A workspace is private: only its members see its documents and answers.
+3. Go to **Sources & documents** and drop in a few files: PDF, Word, PowerPoint, Excel, Markdown or text (up to 4 MB each on the public site). Or **Add GitHub repository** to index a public repository's docs. Wait until each file shows **Indexed** (a few seconds).
+4. Go to **Ask** and type a question. The answer cites its sources as **[1]**, **[2]**: click a number to open the exact passage, with the quoted words highlighted. If your documents do not cover the question, you are told so instead of getting a guess.
+5. Your conversations are kept in the **history** on the left (on a phone: the **History** button). Search them, reopen them, or delete them. Only you can see your conversations.
+6. Optional:
+   - **Answer model** (the button above the chat, "No model" by default): let your own model write the answers. See [Use your own model](#use-your-own-model).
+   - **Members**: add colleagues by email (they must have signed in once). The owner also decides whether members may use their own cloud API keys.
+   - **Theme**: the sun/moon button switches between light, dark and your system setting.
+
+No documents to hand? Download the fictional company's [employee handbook](backend/demo/employee-handbook.md) and [travel policy](backend/demo/travel-and-expenses.md) and upload them, then ask *"How many days of paid leave do I get?"* or *"What is the hotel limit in Paris?"*.
+
+## Use your own model
+
+The public site has no GPU, so by default answers are the best matching sentences, quoted word for word. To get written answers, open **Answer model** above the chat and pick one:
+
+| Choice | Where the model runs | What leaves your computer | Cost |
+|---|---|---|---|
+| **No model** (default) | Nowhere | Nothing: the server quotes passages | Free |
+| **My local model** | Your computer (Ollama) | Nothing: the browser sends the passages to your own machine | Free |
+| **My API key** | A provider: OpenAI, Groq, Google Gemini, OpenRouter, Mistral, Together, DeepSeek | The passages found for each question go from your browser to that provider | Your provider's price (several have free tiers) |
+
+**Local model (recommended, free, private):**
+
+1. Install [Ollama](https://ollama.com/download) and download a model. `qwen3:4b` (2.5 GB) runs on a 4 GB GPU or a recent laptop CPU:
+   ```bash
+   ollama pull qwen3:4b
+   ```
+2. Allow the website to call it. Ollama only accepts pages from your own computer by default, so quit Ollama (tray icon → Quit) and start it with the site's address allowed:
+   ```bash
+   # macOS / Linux
+   OLLAMA_ORIGINS=https://enterprise-copilotai.vercel.app ollama serve
+   ```
+   ```powershell
+   # Windows (PowerShell)
+   $env:OLLAMA_ORIGINS="https://enterprise-copilotai.vercel.app"; ollama serve
+   ```
+   (Running the app locally on `127.0.0.1`? Skip this step: Ollama already allows it.)
+3. In **Answer model**, choose **My local model**, keep `http://127.0.0.1:11434` and `qwen3:4b`, click **Test connection**, then **Save**. If Chrome or Edge asks whether the site may access devices on your local network, allow it. (Safari does not let a secure site call `http://127.0.0.1`; use Chrome, Edge or Firefox.)
+4. Ask a question: the answer appears point by point as your model writes it, and each point is shown only once its quote is found in the passages.
+
+**Your own API key:** the workspace owner must first turn on **Members may use their own cloud API keys** (Members page), because passages then leave for the provider. Then choose **My API key**, pick the provider, paste your key, keep or change the model, **Test connection**, **Save**. The key is kept in this browser tab only (gone when you close it or sign out) unless you tick **Remember the key on this device**. It is never sent to the Enterprise Copilot server.
+
+**What stays the same whichever model you choose:** the server does the search (always filtered to your workspace), applies the "not enough evidence" check, builds the prompt, and checks every citation of the reply. A model, yours or anyone's, cannot add passages, change the prompt, or get an unverified sentence into a stored answer. If your model is unreachable, slow or writes something unverifiable, you get quoted passages instead.
+
+## Your data and privacy
+
+- **Workspaces are walled off.** Every database query and every vector search is filtered by workspace, and a test tries every route as an outsider ([Security](#security)). Conversations are private to the member who started them; other members cannot read them.
+- **No AI provider sees your documents by default.** With "No model", nothing is sent anywhere. With a local model, passages go only to your own computer. A cloud model is used only if the workspace owner allows it and a member enters their own key, and the dialog says which provider will receive the passages.
+- **Keys stay in your browser.** API keys are stored in `sessionStorage` (or `localStorage` if you choose "remember"), sent only to the provider you picked (`credentials: "omit"`, no referrer), and never to this server. Signing out forgets a key that was not remembered.
+- **The server never calls an address you typed.** Your browser calls your model, so the server cannot be used to reach internal networks (no server-side request forgery), and the public deployment costs nothing to run.
+- **Delete means delete.** Deleting a document or a repository source removes its file, its passages and its vectors; deleting a conversation removes its questions, answers and feedback. Stored answers keep a quoted snapshot of their citations.
+- **Fair use.** Quotas and hourly limits keep one account from filling the free demo ([limits](#security)).
 
 ## What companies ask for, and how it is met
 
@@ -21,7 +79,9 @@ Ask questions of your company's documents and get answers you can check: every s
 | **Works when the model is down** (R9) | Falls back to whole sentences from the top passages that match the question, quoted and cited, shown as quote cards with file and location | production runs this way; [`extractive.py`](backend/app/answers/extractive.py) |
 | **Answer quality, measured** | 34-question answer evaluation (correct facts, citation validity, wrong refusals, answers to uncovered questions, latency) in both modes; the no-model run is a CI regression gate | [`answer_eval.py`](backend/eval/answer_eval.py) |
 | **Conversations, not single questions** | Follow-ups ("and for part-timers?") are searched together with the previous question, and the model sees the previous turn; answers stream point by point, each point verified before it is shown | [`followup.py`](backend/app/answers/followup.py), [`test_answer_quality_api.py`](backend/tests/integration/test_answer_quality_api.py) |
-| **No data to third-party AI APIs** (R10) | Qwen3 behind an OpenAI-compatible endpoint you host (Ollama locally) | [`llm.py`](backend/app/answers/llm.py) |
+| **No data to third-party AI APIs** (R10) | By default no model at all (quoted passages) or Qwen3 you host. Visitors may bring a local model; a cloud key is used only where the workspace owner allows it | [`llm.py`](backend/app/answers/llm.py), [`client_model.py`](backend/app/answers/client_model.py) |
+| **Bring your own model, safely** | The browser calls the visitor's model with a prompt the server built; the server signs which passages it handed out (HMAC ticket, 10 min, single use, bound to user, workspace and conversation) and runs the reply through the same citation checker. Keys never reach the server; the server never calls a visitor-typed URL | [`browser_answers.py`](backend/app/api/browser_answers.py), [`test_browser_answers.py`](backend/tests/integration/test_browser_answers.py), [`own-model.spec.ts`](frontend/e2e/own-model.spec.ts) |
+| **Usable all day** | Conversation history grouped by day with search, light and dark themes, phone layout, streamed answers | [`ConversationList.tsx`](frontend/src/components/chat/ConversationList.tsx), [`theme.ts`](frontend/src/lib/theme.ts) |
 | **Deletion** (R11) | Deleting a document or source removes its rows, vectors and stored file | integration tests |
 | **Fair use on a public site** | Per-owner quotas (workspaces, file storage, passages), hourly per-user limits (429 with "try again in N min"), and a site-wide stop for new content before the free tiers fill up | [`limits.py`](backend/app/limits.py), [`test_limits.py`](backend/tests/integration/test_limits.py) |
 
@@ -30,6 +90,7 @@ Ask questions of your company's documents and get answers you can check: every s
 ```mermaid
 flowchart LR
     U[Browser] -->|same origin, /api/*| W[React app<br/>Vercel]
+    U -.->|optional: server-built prompt,<br/>visitor's own key| M[Visitor's model<br/>Ollama on their PC<br/>or their provider]
     W -->|rewrite| A[FastAPI<br/>Render, Docker]
     A -->|users, documents, chunks,<br/>conversations, audit| P[(PostgreSQL<br/>Neon)]
     A -->|original files| F[(Files DB<br/>second Neon project)]
@@ -38,7 +99,7 @@ flowchart LR
     A -->|commit, tree, raw files| G[GitHub]
 ```
 
-**Asking a question:** hybrid search in the workspace → evidence check (too weak: "not enough evidence") → prompt `v1` with the passages wrapped as `<evidence id="E1">` data → JSON claims with quotes → citation checker → answer with `[n]` markers, or the quoted-passage fallback if the model is off, slow or unverifiable. **Adding a document:** type and size checks → text with pages and headings → ~1,000-character chunks → stored → indexed in the background (status `ready` → `indexed`).
+**Asking a question:** hybrid search in the workspace → evidence check (too weak: "not enough evidence") → prompt `v2` with the passages wrapped as `<evidence id="E1">` data → JSON claims with quotes → citation checker → answer with `[n]` markers, or the quoted-passage fallback if the model is off, slow or unverifiable. **With the visitor's own model** the same steps run on the server, except that generation happens in the browser: `prepare` returns the prompt and a signed ticket, the browser streams the visitor's model, and `complete` reloads the ticket's passages and checks the reply. **Adding a document:** type and size checks → text with pages and headings → ~1,000-character chunks → stored → indexed in the background (status `ready` → `indexed`).
 
 ## Measured results
 
@@ -121,7 +182,12 @@ Screenshots come from the local stack with Qwen3 answering (`npm run screenshots
 
 ## Run locally (Windows / macOS / Linux)
 
-Requirements: Python 3.12, Node.js 24, Docker Desktop. For generated answers: [Ollama](https://ollama.com) with `qwen3:4b` (without it, answers fall back to quoted passages).
+Requirements: Python 3.12, Node.js 24, Docker Desktop, Git. For generated answers: [Ollama](https://ollama.com) with `qwen3:4b` (without it, answers fall back to quoted passages).
+
+```bash
+git clone https://github.com/ChandanHegde15/enterprise-copilot.git
+cd enterprise-copilot
+```
 
 ```bash
 # 1. Start PostgreSQL and Qdrant
@@ -146,6 +212,8 @@ npm install
 npm run dev
 ```
 
+Then open **http://127.0.0.1:5173**, sign in with the **Development login** form (any email; local only), and follow [Use the live site](#use-the-live-site-in-2-minutes) from step 2. With Ollama running, the server's own model writes the answers; you can also try **Answer model → My local model** (no `OLLAMA_ORIGINS` needed on `127.0.0.1`).
+
 The web app talks only to its own origin: Vite forwards `/api` to the API on port 8000 (in production a Vercel rewrite does the same), so the session cookie stays first-party.
 
 The search models (~150 MB) download on first use into `.cache/models` at the repository root (`MODEL_CACHE_DIR` changes this). Local model: `ollama pull qwen3:4b` (2.5 GB; fits a 4 GB GPU). Measured on a GTX 1650: 5–7 s per answer once loaded, ~20 s for the first question.
@@ -166,7 +234,8 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `GET /api/v1/auth/google/login`, `GET .../google/callback` | Google Sign-In; the callback creates the session |
 | `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | The signed-in user; end the session |
 | `POST /api/v1/workspaces`, `GET /api/v1/workspaces` | Create a workspace (you become owner); list yours |
-| `GET /api/v1/workspaces/{id}` | One workspace (404 if you are not a member) |
+| `GET /api/v1/workspaces/{id}` | One workspace (404 if you are not a member), with `allow_cloud_models` |
+| `PATCH /api/v1/workspaces/{id}` | Owner only: `{"name": "..."}` and/or `{"allow_cloud_models": true}` (may members use their own cloud API keys) |
 | `GET`, `POST /api/v1/workspaces/{id}/members` | List members; add one by email (owner only; the person must have signed in once) |
 | `POST /api/v1/workspaces/{id}/documents` | Upload a file (multipart field `file`: `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.md`, `.txt`; `MAX_UPLOAD_MB`, 20 by default, 4 on the public site). 409 if the same content is already in the workspace |
 | `GET /api/v1/workspaces/{id}/documents` | List documents, newest first (`?source_id=` for one source's files) |
@@ -178,6 +247,8 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `GET`, `DELETE .../conversations/{conv}` | A conversation with its messages, citations and your feedback; delete it |
 | `POST .../conversations/{conv}/messages` | Ask: `{"question": "..."}`. Returns `status` (`answered`, `insufficient_evidence`, `fallback`), `content` with `[n]` markers, `claims`, `citations` (file, page, heading, quote, chunk), `search_query` (set when a follow-up was searched together with the previous question) and the audit fields |
 | `POST .../conversations/{conv}/messages/stream` | The same answer as server-sent events: `stage` (`searching`, `writing`), `claim` (each verified claim with its citations, as the model finishes it), then `done` (the stored question and answer) or `error` (a problem body). Rate limit and access are checked before the stream starts |
+| `POST .../conversations/{conv}/messages/prepare` | Your own model, step 1: `{"question": "...", "model_kind": "local" or "cloud"}`. Searches and builds the prompt. Returns `answer` when no model is needed (not enough evidence), otherwise `messages` (the prompt to send to the model), `evidence` (the passages, labelled `E1`…), a signed `ticket` and `expires_in`. 403 for `cloud` unless the owner allows it; counts toward the hourly question limit |
+| `POST .../conversations/{conv}/messages/complete` | Step 2: `{"ticket": "...", "reply": "<the model's raw reply>", "model": "qwen3:4b", "error": null}` (or `reply: null` with `error`: `timeout`, `unreachable`, `http_error`, `bad_response`, `empty_reply`, `truncated`). Checks the reply against the ticket's passages and stores the answer (`model`: `browser-local:<name>` or `browser-cloud:<name>`). 422 for a tampered or expired ticket, 404 if it belongs to another user or conversation, 409 if already used |
 | `POST /api/v1/workspaces/{id}/messages/{msg}/feedback` | `{"rating": 1}` or `-1`, optional `comment`; sending again replaces your vote |
 | `POST /api/v1/workspaces/{id}/sources` | Add a public GitHub repository: `{"repository": "encode/httpx", "ref": "master", "include_globs": ["docs/**/*.md"]}`. The first sync runs in the background. 409 if it is already a source |
 | `GET .../sources`, `GET .../sources/{src}` | Sources with status, last commit, file count and what the last sync added, changed, removed and skipped |
@@ -210,7 +281,8 @@ Interactive docs: http://127.0.0.1:8000/docs (local only). Errors are RFC 9457 `
 5. If the model is off, unreachable, slow, or returns nothing verifiable, the answer falls back to quoted sentences (`status: "fallback"`): whole sentences (a wrapped line is not a sentence end), the best match first, further sentences only if they cover another part of the question or are the best one's context in the same paragraph. If most of the question's words are in none of the passages, the answer is "not enough evidence" instead.
 6. Follow-ups: a question that starts like a continuation ("and…", "what about…"), is a bare topic ("part-timers?") or is short and refers back ("does that…") is searched together with the previous search text. A rule, not a model call, so it also works without a model.
 7. Streaming: the reply is read as it is written; each claim object is checked as soon as it is complete and shown, while the whole reply is still checked and stored at the end.
-8. The answer is stored with its model, prompt version, search mode, latency, evidence score, passages considered and rejected citations. Conversations are private to the member who started them.
+8. Your own model: steps 1–3 run in `prepare`; the browser sends the prompt to the visitor's model; `complete` verifies the ticket's HMAC, expiry and owner, reloads exactly the ticket's passages with the workspace filter (a deleted or changed passage means the reply is not used), and runs steps 4–5 on the reply as if the server's own model had written it.
+9. The answer is stored with its model, prompt version, search mode, latency, evidence score, passages considered and rejected citations. Conversations are private to the member who started them.
 
 ## Deployment
 
@@ -223,7 +295,7 @@ Everything runs on free plans ($0 a month). The browser talks to one origin; Ver
 | Database | Neon PostgreSQL | Users, workspaces, documents, chunks, conversations |
 | Uploaded files | A second Neon project | Table `stored_files` (Render's disk is wiped on every deploy); 50 MB per workspace; repository files are not stored |
 | Vectors | Qdrant Cloud | One collection, filtered by workspace |
-| Model | None in the free deployment (`LLM_ENABLED=false`) | Answers are quoted, cited passages. Every free GPU host checked needs a card or a paid plan; `infra/modal/serve_qwen.py` serves Qwen3-4B on vLLM for anyone who can add one |
+| Model | None on the server (`LLM_ENABLED=false`) | Answers are quoted, cited passages, or written by the visitor's own model in their browser ([how](#use-your-own-model)). Every free GPU host checked needs a card or a paid plan; `infra/modal/serve_qwen.py` serves Qwen3-4B on vLLM for anyone who can add one |
 | Keep-alive | An external cron pinger, plus `.github/workflows/keepalive.yml` as a backup | Calls `/ready` every 10 minutes so the free services stay awake (GitHub throttles scheduled workflows on quiet repositories) |
 
 **Deploy your own:**
@@ -243,7 +315,7 @@ $env:SMOKE_SESSION_2 = '<cookie of a second account>'   # optional isolation che
 python -m scripts.smoke https://<app>.vercel.app --expect fallback   # or --expect answered with a model
 ```
 
-**Limits of the free setup.** The first request after the API has slept takes about a minute (the keep-alive avoids this). Uploads are capped at 4 MB because they pass through Vercel's proxy. Conversation history is not sent to the model (each question stands alone). Workspaces cannot be deleted yet, so the three workspaces an account may own are three for good.
+**Limits of the free setup.** The first request after the API has slept takes about a minute (the keep-alive avoids this). Uploads are capped at 4 MB because they pass through Vercel's proxy. `ANSWER_TOKEN_SECRET` is generated by Render; without it, a restart ends answer tickets in flight (the visitor asks again). Workspaces cannot be deleted yet, so the three workspaces an account may own are three for good.
 
 ## Tests
 
@@ -261,7 +333,7 @@ npm test                           # Vitest + Testing Library, API mocked with M
 npm run e2e                        # Playwright in the installed Chrome, against the real API and model
 ```
 
-The end-to-end tests run the full flow (sign in → upload → indexed → ask → citation opens the passage), an off-topic question, the fallback with the model off (a second API on port 8001), history and members. CI runs everything except the end-to-end tests and the live injection check, which need the models, and scans the full git history for secrets.
+The end-to-end tests run the full flow (sign in → upload → indexed → ask → citation opens the passage), an off-topic question, the fallback with the model off (a second API on port 8001), history and members, and the own-model flow: the second API has no model, Chrome calls a local Ollama with Qwen3 (`E2E_BROWSER_MODEL_URL`, default `http://127.0.0.1:11435`), the answer is checked and stored, and the owner's cloud switch is tested. CI runs everything except the end-to-end tests and the live injection check, which need the models, and scans the full git history for secrets.
 
 After changing the API, regenerate the frontend types: `python -m app.export_openapi ../frontend/openapi.json` (in `backend/`), then `npm run gen:api` (in `frontend/`). CI fails if either is out of date.
 
@@ -277,12 +349,12 @@ After changing the API, regenerate the frontend types: `python -m app.export_ope
 | `backend/app/storage` | Original files (a local folder in development, a separate PostgreSQL database in production) |
 | `backend/app/search` | Embeddings, BM25, reranker, the Qdrant store, background indexing, search modes |
 | `backend/app/connectors` | GitHub client and source sync (diff by blob SHA) |
-| `backend/app/answers` | Model client, prompt v1, citation checker, extractive fallback, answer pipeline |
+| `backend/app/answers` | Model client, prompt v2, citation checker, extractive fallback, follow-ups, streaming, answer pipeline, signed tickets for the visitor's own model (`client_model.py`) |
 | `backend/eval` | Retrieval evaluation (questions, script, report, results), live injection results, README number generator |
 | `backend/scripts` | Smoke test, demo seed, secret scan, live injection check |
 | `backend/demo` | Demo workspace documents (fictional company) |
 | `backend/tests` | Unit tests; `tests/integration` needs PostgreSQL and Qdrant; `tests/fixtures/injection` attack documents |
-| `frontend/src` | API client and generated types, pages, components (chat, citation chips, evidence panel, sources) |
+| `frontend/src` | API client and generated types, pages, components (chat, citation chips, evidence panel, sources, answer-model dialog, theme), `lib/browserModel.ts` (calls the visitor's model, previews verified claims) |
 | `frontend/e2e` | Playwright end-to-end tests |
 | `backend/Dockerfile`, `render.yaml`, `frontend/vercel.json` | Deployment |
 | `infra/postgres`, `infra/modal` | Local test database setup; Qwen3 on vLLM for Modal |

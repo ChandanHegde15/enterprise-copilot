@@ -71,7 +71,7 @@ export function DocumentsTable({
               onClick={() => setFilter(tab.id)}
               className={cn(
                 'rounded-md px-2.5 py-1 text-sm',
-                filter === tab.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100',
+                filter === tab.id ? 'bg-slate-900 text-slate-50' : 'text-slate-600 hover:bg-slate-100',
               )}
             >
               {tab.label} <span className="opacity-70">{tab.count}</span>

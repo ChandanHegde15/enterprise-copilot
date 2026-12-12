@@ -25,3 +25,16 @@ export function formatDateTime(iso: string): string {
 export function plural(count: number, word: string, many = `${word}s`): string {
   return `${count} ${count === 1 ? word : many}`
 }
+
+/** "Today", "Yesterday", "Previous 7 days", "Previous 30 days" or the month and year. */
+export function historyGroup(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso)
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const day = 86_400_000
+  const t = date.getTime()
+  if (t >= startOfToday) return 'Today'
+  if (t >= startOfToday - day) return 'Yesterday'
+  if (t >= startOfToday - 7 * day) return 'Previous 7 days'
+  if (t >= startOfToday - 30 * day) return 'Previous 30 days'
+  return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+}

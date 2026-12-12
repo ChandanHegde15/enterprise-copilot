@@ -6,6 +6,7 @@ Module 3 adds uploaded documents and their text chunks.
 Module 5 adds conversations, messages (answers with their audit trail), citations and feedback.
 Module 6 adds sources (GitHub repositories) whose files become documents.
 Module 10 adds usage events for the per-user rate limits.
+Module 11 adds the workspace setting that allows members' own cloud models.
 Every later content table will carry ``workspace_id`` so access can be enforced
 on every query (FINAL_PLAN.md, requirement R3).
 """
@@ -106,6 +107,8 @@ class Workspace(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     # Soft delete hides the workspace immediately; a purge job removes its data afterwards.
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Module 11: may members send this workspace's passages to a cloud model with their own key?
+    allow_cloud_models: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
 
     members: Mapped[list[WorkspaceMember]] = relationship(
         back_populates="workspace", cascade="all, delete-orphan", passive_deletes=True

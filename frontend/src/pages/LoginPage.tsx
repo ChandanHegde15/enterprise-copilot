@@ -5,6 +5,7 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { useDevLogin, useMe, useProviders } from '../api/hooks'
 import { rememberNext, safeNext } from '../auth/next'
 import { Logo } from '../components/Logo'
+import { ThemeToggle } from '../components/ThemeToggle'
 import { Button, ErrorNotice, Field, Skeleton, Spinner } from '../components/ui'
 
 function GoogleMark() {
@@ -62,7 +63,7 @@ export function LoginPage() {
 
   return (
     <div className="grid min-h-full lg:grid-cols-[1fr_1.1fr]">
-      <aside className="hidden flex-col justify-between bg-accent-900 p-10 text-white lg:flex">
+      <aside className="hidden flex-col justify-between bg-brand p-10 text-on-accent lg:flex">
         <Logo inverted />
         <div className="max-w-md">
           <h1 className="text-3xl leading-tight font-semibold tracking-tight">
@@ -70,17 +71,18 @@ export function LoginPage() {
           </h1>
           <ul className="mt-8 space-y-4">
             {POINTS.map(({ icon: Icon, text }) => (
-              <li key={text} className="flex items-start gap-3 text-accent-100">
-                <Icon className="mt-0.5 size-5 shrink-0 text-amber-300" aria-hidden />
+              <li key={text} className="flex items-start gap-3 text-[#d9e6f5]">
+                <Icon className="mt-0.5 size-5 shrink-0 text-[#fcd34d]" aria-hidden />
                 <span>{text}</span>
               </li>
             ))}
           </ul>
         </div>
-        <p className="text-xs text-accent-200">Self-hosted model. Your documents stay with you.</p>
+        <p className="text-xs text-[#b4cdea]">Your documents stay in your workspace. Answers can use no model, your own local model or your own API key.</p>
       </aside>
 
-      <main className="flex items-center justify-center p-6">
+      <main className="relative flex items-center justify-center p-6">
+        <ThemeToggle className="absolute top-4 right-4" />
         <div className="w-full max-w-sm">
           <div className="mb-8 lg:hidden">
             <Logo />

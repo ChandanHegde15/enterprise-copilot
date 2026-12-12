@@ -29,6 +29,9 @@ export type AnswerStatus = Schemas['AnswerStatus']
 export type AskResponse = Schemas['AskResponse']
 export type Feedback = Schemas['FeedbackOut']
 export type Usage = Schemas['UsageOut']
+export type WorkspaceUpdate = Schemas['WorkspaceUpdate']
+export type PrepareResponse = Schemas['PrepareResponse']
+export type CompleteIn = Schemas['CompleteIn']
 
 /** What a sync stores in `source.last_sync` (see backend `app/connectors/sync.py`). */
 export interface SyncSummary {

@@ -50,7 +50,7 @@ describe('AnswerView', () => {
   it('shows the fallback: model offline, with the cited passages', () => {
     renderAnswer({ status: 'fallback', model: 'extractive', fallback_reason: 'model_unreachable' })
     expect(screen.getByText('No generated answer')).toBeInTheDocument()
-    expect(screen.getByText(/language model is offline/)).toBeInTheDocument()
+    expect(screen.getByText(/language model could not be reached/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Source 1:/ })).toBeInTheDocument()
   })
 

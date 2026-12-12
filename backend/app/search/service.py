@@ -76,7 +76,7 @@ async def search(
     vector_hits = await store.search(
         workspace_id, vector_mode, dense=dense, sparse=sparse, limit=limit
     )
-    hits = await _load_hits(db, workspace_id, [(h.chunk_id, h.score) for h in vector_hits])
+    hits = await load_hits(db, workspace_id, [(h.chunk_id, h.score) for h in vector_hits])
 
     if rerank and hits:
         texts = [f"{h.heading}\n{h.text}" if h.heading else h.text for h in hits]
@@ -101,7 +101,7 @@ async def best_dense_score(
     return hits[0].score if hits else None
 
 
-async def _load_hits(
+async def load_hits(
     db: AsyncSession, workspace_id: uuid.UUID, ranked: list[tuple[uuid.UUID, float]]
 ) -> list[SearchHit]:
     """Chunks for the ranked IDs, in rank order; IDs outside the workspace are dropped."""
