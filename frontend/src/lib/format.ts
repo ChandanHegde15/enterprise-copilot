@@ -38,3 +38,13 @@ export function historyGroup(iso: string, now: Date = new Date()): string {
   if (t >= startOfToday - 30 * day) return 'Previous 30 days'
   return date.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
 }
+
+/** When something is due: "in 3 hours", or "soon" once the time has passed. */
+export function formatDue(iso: string, now: number = Date.now()): string {
+  return new Date(iso).getTime() <= now ? 'soon' : formatRelative(iso, now)
+}
+
+/** The link for an invitation token: the token goes after #, so it never reaches a server log. */
+export function inviteLink(token: string, origin: string = window.location.origin): string {
+  return `${origin}/join#${token}`
+}

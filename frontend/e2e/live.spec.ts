@@ -81,3 +81,37 @@ test('owner adds a member; the member cannot add others', async ({ page, browser
   await expect(memberPage.getByRole('button', { name: 'Add member' })).toHaveCount(0)
   await memberContext.close()
 })
+
+test('an invitation link brings in someone who was not signed in; the owner deletes the workspace', async ({ page, browser }) => {
+  await devLogin(page, uniqueEmail('e2e.inviter'))
+  const workspaceId = await createWorkspace(page, 'E2E invited team')
+  await page.getByRole('link', { name: 'Members' }).click()
+  await page.getByRole('button', { name: 'Create link' }).click()
+  const link = await page.getByLabel('Invitation link', { exact: true }).inputValue()
+  expect(link).toContain('/join#')
+
+  // A newcomer opens the link signed out: signs in, comes back to /join, joins.
+  const guestContext = await browser.newContext({ baseURL: 'http://127.0.0.1:5173' })
+  const guest = await guestContext.newPage()
+  await guest.goto(link)
+  await guest.waitForURL(/\/login/)
+  expect(guest.url()).not.toContain(link.split('#')[1])
+  await guest.getByLabel('Email').fill(uniqueEmail('e2e.guest'))
+  await guest.getByRole('button', { name: 'Sign in without a password' }).click()
+  await expect(guest.getByRole('heading', { name: 'E2E invited team' })).toBeVisible()
+  await guest.getByRole('button', { name: 'Join workspace' }).click()
+  await guest.waitForURL(new RegExp(`/w/${workspaceId}/chat`))
+
+  await page.reload()
+  await expect(page.getByTestId('member-row')).toHaveCount(2)
+  await expect(page.getByText(/used 1 of 10/)).toBeVisible()
+
+  // The owner deletes the workspace; the newcomer loses it too.
+  await page.getByRole('button', { name: 'Delete workspace' }).click()
+  await page.getByLabel(/Type the workspace name/).fill('E2E invited team')
+  await page.getByRole('button', { name: 'Delete forever' }).click()
+  await page.waitForURL((url) => url.pathname === '/')
+  const gone = await guest.request.get(`http://127.0.0.1:5173/api/v1/workspaces/${workspaceId}`)
+  expect(gone.status()).toBe(404)
+  await guestContext.close()
+})

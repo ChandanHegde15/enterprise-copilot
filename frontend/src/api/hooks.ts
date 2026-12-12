@@ -10,6 +10,11 @@ import {
   type ConversationDetail,
   type DocumentInfo,
   type Feedback,
+  type Invite,
+  type InviteCreate,
+  type InviteCreated,
+  type InvitePreview,
+  type JoinResult,
   type Passage,
   type Member,
   type Providers,
@@ -33,6 +38,7 @@ export const keys = {
   workspaces: ['workspaces'] as const,
   usage: ['usage'] as const,
   members: (ws: string) => ['workspaces', ws, 'members'] as const,
+  invites: (ws: string) => ['workspaces', ws, 'invites'] as const,
   documents: (ws: string) => ['workspaces', ws, 'documents'] as const,
   sources: (ws: string) => ['workspaces', ws, 'sources'] as const,
   conversations: (ws: string) => ['workspaces', ws, 'conversations'] as const,
@@ -143,6 +149,83 @@ export function useUpdateWorkspace(workspaceId: string) {
       )
       void client.invalidateQueries({ queryKey: keys.workspaces, exact: true })
     },
+  })
+}
+
+/** Delete the workspace for everyone (owner). */
+export function useDeleteWorkspace(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => api<void>(`/workspaces/${workspaceId}`, { method: 'DELETE' }),
+    onSuccess: () => forgetWorkspace(client, workspaceId),
+    onSettled: () => refreshUsage(client),
+  })
+}
+
+function forgetWorkspace(client: QueryClient, workspaceId: string) {
+  client.setQueryData<Workspace[]>(keys.workspaces, (old) => old?.filter((w) => w.id !== workspaceId))
+  client.removeQueries({ predicate: (q) => q.queryKey[0] === 'workspaces' && q.queryKey[1] === workspaceId })
+  void client.invalidateQueries({ queryKey: keys.workspaces, exact: true })
+}
+
+/** The owner removes a member, or a member leaves (their own id). */
+export function useRemoveMember(workspaceId: string, myId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (userId: string) =>
+      api<void>(`/workspaces/${workspaceId}/members/${userId}`, { method: 'DELETE' }),
+    onSuccess: (_, userId) => {
+      if (userId === myId) forgetWorkspace(client, workspaceId)
+      else client.setQueryData<Member[]>(keys.members(workspaceId), (old) => old?.filter((m) => m.user_id !== userId))
+    },
+  })
+}
+
+// --------------------------------------------------------------------------- invitations
+
+export function useInvites(workspaceId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.invites(workspaceId),
+    queryFn: ({ signal }) => api<Invite[]>(`/workspaces/${workspaceId}/invites`, { signal }),
+    enabled,
+  })
+}
+
+export function useCreateInvite(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (body: InviteCreate) =>
+      api<InviteCreated>(`/workspaces/${workspaceId}/invites`, { method: 'POST', body }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: keys.invites(workspaceId) }),
+  })
+}
+
+export function useDeleteInvite(workspaceId: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      api<void>(`/workspaces/${workspaceId}/invites/${id}`, { method: 'DELETE' }),
+    onSuccess: (_, id) => {
+      client.setQueryData<Invite[]>(keys.invites(workspaceId), (old) => old?.filter((i) => i.id !== id))
+    },
+  })
+}
+
+/** What an invitation link is for (the token travels in the body, never in a URL). */
+export function useInvitePreview(token: string | null) {
+  return useQuery({
+    queryKey: ['invite-preview', token],
+    queryFn: ({ signal }) => api<InvitePreview>('/invites/preview', { method: 'POST', body: { token }, signal }),
+    enabled: Boolean(token),
+    retry: false,
+  })
+}
+
+export function useAcceptInvite() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (token: string) => api<JoinResult>('/invites/accept', { method: 'POST', body: { token } }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: keys.workspaces, exact: true }),
   })
 }
 

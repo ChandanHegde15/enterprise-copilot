@@ -7,6 +7,7 @@ Module 5 adds conversations, messages (answers with their audit trail), citation
 Module 6 adds sources (GitHub repositories) whose files become documents.
 Module 10 adds usage events for the per-user rate limits.
 Module 11 adds the workspace setting that allows members' own cloud models.
+Module 12 adds invitation links and the automatic sync switch of sources.
 Every later content table will carry ``workspace_id`` so access can be enforced
 on every query (FINAL_PLAN.md, requirement R3).
 """
@@ -248,6 +249,36 @@ class Source(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     file_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
     # What the last sync did: paths added, changed, removed and skipped (with reasons).
     last_sync: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Module 12: the server syncs the source again on its own every AUTO_SYNC_INTERVAL_HOURS.
+    auto_sync: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+
+class WorkspaceInvite(UUIDPrimaryKeyMixin, Base):
+    """A link that lets anyone signed in join a workspace as a member (Module 12).
+
+    The link carries a random token; only its SHA-256 hash is stored (like login sessions), so
+    a database leak does not hand out working links. A link stops working when it expires,
+    when it has been used ``max_uses`` times, or when the owner deletes it.
+    """
+
+    __tablename__ = "workspace_invites"
+    __table_args__ = (
+        Index("ix_workspace_invites_workspace_id", "workspace_id"),
+        CheckConstraint("max_uses BETWEEN 1 AND 1000", name="max_uses_range"),
+        CheckConstraint("use_count >= 0 AND use_count <= max_uses", name="use_count_range"),
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    max_uses: Mapped[int] = mapped_column(Integer)
+    use_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class Chunk(UUIDPrimaryKeyMixin, Base):

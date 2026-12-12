@@ -13,10 +13,10 @@ import { useState, type ReactElement } from 'react'
 import { toast } from 'sonner'
 
 import type { Source, SyncSummary } from '../../api/client'
-import { useDeleteSource, useSyncSource } from '../../api/hooks'
-import { formatDateTime, formatRelative, plural } from '../../lib/format'
+import { useDeleteSource, useSyncSource, useUpdateSource } from '../../api/hooks'
+import { formatDateTime, formatDue, formatRelative, plural } from '../../lib/format'
 import { useWorkspace } from '../workspace'
-import { Badge, Button, ConfirmDialog, ExplainedDisabled, Tooltip } from '../ui'
+import { Badge, Button, ConfirmDialog, ExplainedDisabled, Switch, Tooltip } from '../ui'
 import { EditSourceDialog } from './SourceDialogs'
 
 function isSummary(value: unknown): value is SyncSummary {
@@ -121,6 +121,7 @@ export function SourceCard({ workspaceId, source }: { workspaceId: string; sourc
   const { me, isOwner } = useWorkspace()
   const sync = useSyncSource(workspaceId)
   const remove = useDeleteSource(workspaceId)
+  const update = useUpdateSource(workspaceId)
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
 
@@ -147,6 +148,16 @@ export function SourceCard({ workspaceId, source }: { workspaceId: string; sourc
         toast.error(error.message)
       },
     })
+
+  const onAutoSync = (next: boolean) =>
+    update.mutate(
+      { id: source.id, body: { auto_sync: next } },
+      {
+        onSuccess: () =>
+          toast.success(next ? `${source.repository} will now sync automatically` : `Automatic sync is off for ${source.repository}`),
+        onError: (error) => toast.error(error.message),
+      },
+    )
 
   const guarded = (button: ReactElement, needsManager: boolean) => {
     if (needsManager && !mayManage) return <ExplainedDisabled reason={manageReason}>{button}</ExplainedDisabled>
@@ -229,6 +240,27 @@ export function SourceCard({ workspaceId, source }: { workspaceId: string; sourc
             true,
           )}
         </div>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+        <Switch
+          checked={source.auto_sync ?? false}
+          onChange={onAutoSync}
+          disabled={!mayManage || update.isPending}
+          label={`Sync ${source.repository} automatically`}
+          title={mayManage ? undefined : manageReason}
+        />
+        <span>
+          Sync automatically
+          {source.auto_sync && source.next_auto_sync_at && (
+            <span className="text-slate-500">
+              {' · next '}
+              <Tooltip content={`${formatDateTime(source.next_auto_sync_at)} (runs while the server is awake)`}>
+                <span>{formatDue(source.next_auto_sync_at)}</span>
+              </Tooltip>
+            </span>
+          )}
+        </span>
       </div>
 
       <div className="mt-3">

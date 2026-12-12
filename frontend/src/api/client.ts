@@ -32,6 +32,11 @@ export type Usage = Schemas['UsageOut']
 export type WorkspaceUpdate = Schemas['WorkspaceUpdate']
 export type PrepareResponse = Schemas['PrepareResponse']
 export type CompleteIn = Schemas['CompleteIn']
+export type Invite = Schemas['InviteOut']
+export type InviteCreated = Schemas['InviteCreated']
+export type InviteCreate = Schemas['InviteCreate']
+export type InvitePreview = Schemas['InvitePreview']
+export type JoinResult = Schemas['JoinResult']
 
 /** What a sync stores in `source.last_sync` (see backend `app/connectors/sync.py`). */
 export interface SyncSummary {

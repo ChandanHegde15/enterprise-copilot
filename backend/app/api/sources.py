@@ -34,6 +34,7 @@ from app.connectors.github import (
     validate_ref,
 )
 from app.connectors.sync import SourceSyncer
+from app.core.config import Settings
 from app.core.errors import (
     ConflictError,
     ForbiddenError,
@@ -107,6 +108,8 @@ class SourceCreate(BaseModel):
 class SourceUpdate(BaseModel):
     ref: str | None = None
     include_globs: list[str] | None = None
+    # Module 12: sync again automatically every AUTO_SYNC_INTERVAL_HOURS.
+    auto_sync: bool | None = None
 
     @field_validator("ref")
     @classmethod
@@ -136,9 +139,13 @@ class SourceOut(BaseModel):
     last_sync: dict[str, Any] | None
     created_by: uuid.UUID | None
     created_at: datetime
+    auto_sync: bool = False
+    # When the next automatic sync is due (None when automatic sync is off). The server runs
+    # it at its next upkeep pass after this time, while it is awake.
+    next_auto_sync_at: datetime | None = None
 
 
-def _out(source: Source) -> SourceOut:
+def _out(source: Source, settings: Settings) -> SourceOut:
     repository = f"{source.repo_owner}/{source.repo_name}"
     return SourceOut(
         id=source.id,
@@ -154,7 +161,17 @@ def _out(source: Source) -> SourceOut:
         last_sync=source.last_sync,
         created_by=source.created_by,
         created_at=source.created_at,
+        auto_sync=source.auto_sync,
+        next_auto_sync_at=_next_auto_sync(source, settings),
     )
+
+
+def _next_auto_sync(source: Source, settings: Settings) -> datetime | None:
+    if not source.auto_sync:
+        return None
+    if source.sync_started_at is None:
+        return datetime.now(UTC)
+    return source.sync_started_at + timedelta(hours=settings.auto_sync_interval_hours)
 
 
 @router.post(
@@ -216,40 +233,52 @@ async def create_source(
         },
     )
     background.add_task(syncer.sync_source, workspace_id, source.id)
-    return _out(source)
+    return _out(source, settings)
 
 
 @router.get("", response_model=list[SourceOut])
-async def list_sources(access: MemberAccess, db: DbSession) -> list[SourceOut]:
+async def list_sources(
+    access: MemberAccess, db: DbSession, settings: AppSettings
+) -> list[SourceOut]:
     rows = await db.scalars(
         select(Source)
         .where(Source.workspace_id == access.workspace.id)
         .order_by(Source.created_at.desc(), Source.id)
     )
-    return [_out(s) for s in rows]
+    return [_out(s, settings) for s in rows]
 
 
 @router.get("/{source_id}", response_model=SourceOut)
-async def get_source(source_id: uuid.UUID, access: MemberAccess, db: DbSession) -> SourceOut:
-    return _out(await _get_source(db, access, source_id))
+async def get_source(
+    source_id: uuid.UUID, access: MemberAccess, db: DbSession, settings: AppSettings
+) -> SourceOut:
+    return _out(await _get_source(db, access, source_id), settings)
 
 
 @router.patch("/{source_id}", response_model=SourceOut)
 async def update_source(
-    source_id: uuid.UUID, body: SourceUpdate, access: MemberAccess, db: DbSession
+    source_id: uuid.UUID,
+    body: SourceUpdate,
+    access: MemberAccess,
+    db: DbSession,
+    settings: AppSettings,
 ) -> SourceOut:
-    """Change the ref or the include globs; the next sync applies the change."""
+    """Change the ref or the include globs (the next sync applies the change), or turn
+    automatic sync on or off."""
     source = await _get_source(db, access, source_id)
     _require_manager(access, source)
-    if _is_syncing(source):
+    changes_files = body.ref is not None or body.include_globs is not None
+    if changes_files and _is_syncing(source):
         raise ConflictError("The source is syncing. Try again when the sync has finished.")
+    if body.auto_sync is not None:
+        source.auto_sync = body.auto_sync
     if body.ref is not None:
         source.ref = body.ref
     if body.include_globs is not None:
         source.include_globs = body.include_globs
     await db.commit()
     await db.refresh(source)
-    return _out(source)
+    return _out(source, settings)
 
 
 @router.post(
@@ -301,7 +330,7 @@ async def sync_source(
         raise _already_syncing()
     await db.refresh(source)
     background.add_task(syncer.sync_source, access.workspace.id, source.id)
-    return _out(source)
+    return _out(source, settings)
 
 
 @router.delete("/{source_id}", status_code=status.HTTP_204_NO_CONTENT)

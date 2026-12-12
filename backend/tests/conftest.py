@@ -57,6 +57,7 @@ def make_settings(**overrides: object) -> Settings:
         "llm_base_url": UNREACHABLE_LLM_URL,
         "llm_timeout_s": 5.0,
         "resume_indexing_on_startup": False,
+        "maintenance_interval_s": 0,  # tests run the upkeep pass themselves
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]

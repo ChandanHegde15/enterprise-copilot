@@ -173,6 +173,22 @@ class VectorStore:
             wait=True,
         )
 
+    async def delete_workspace(self, workspace_id: uuid.UUID) -> None:
+        """Remove every point of the workspace (deleting a workspace, Module 12)."""
+        await self.ensure_collection()
+        await self.client.delete(
+            self.collection,
+            points_selector=models.FilterSelector(filter=_workspace_filter(workspace_id)),
+            wait=True,
+        )
+
+    async def count_workspace(self, workspace_id: uuid.UUID) -> int:
+        await self.ensure_collection()
+        result = await self.client.count(
+            self.collection, count_filter=_workspace_filter(workspace_id), exact=True
+        )
+        return result.count
+
     async def count_document(self, workspace_id: uuid.UUID, document_id: uuid.UUID) -> int:
         await self.ensure_collection()
         result = await self.client.count(

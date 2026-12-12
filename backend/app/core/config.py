@@ -164,6 +164,14 @@ class Settings(BaseSettings):
     # the free database and vector tiers from filling up). Reading and asking keep working.
     site_max_chunks: int = Field(default=150_000, ge=1, le=100_000_000)
 
+    # Module 12: background upkeep. Every MAINTENANCE_INTERVAL_S the server finishes deleting
+    # removed workspaces and syncs the sources that have automatic sync on (0 turns it off).
+    # On a free host that sleeps when idle, this runs only while the server is awake.
+    maintenance_interval_s: int = Field(default=300, ge=0, le=24 * 3600)
+    auto_sync_interval_hours: int = Field(default=24, ge=1, le=24 * 30)
+    # Invitation links: at most this many working links per workspace.
+    max_invites_per_workspace: int = Field(default=10, ge=1, le=100)
+
     @field_validator("database_url")
     @classmethod
     def _normalize_db_url(cls, value: str) -> str:

@@ -9,6 +9,8 @@ import { NotFoundPage } from './pages/NotFoundPage'
 /** The app's routes (tests render them in a memory router). */
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
+  // Invitation links (/join#<token>): handles signing in itself, so the token never enters a URL.
+  { path: '/join', lazy: async () => ({ Component: (await import('./pages/JoinPage')).JoinPage }) },
   {
     element: <RequireAuth />,
     children: [

@@ -1,13 +1,23 @@
-import { Cloud, Crown, UserPlus, Users } from 'lucide-react'
+import { Check, Cloud, Copy, Crown, Link2, LogOut, Trash2, UserMinus, UserPlus, Users } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 
-import type { Workspace } from '../api/client'
-import { useAddMember, useMembers, useUpdateWorkspace } from '../api/hooks'
-import { Badge, Button, ErrorNotice, Field, Skeleton } from '../components/ui'
+import type { InviteCreated, Member, Workspace } from '../api/client'
+import {
+  useAddMember,
+  useCreateInvite,
+  useDeleteInvite,
+  useDeleteWorkspace,
+  useInvites,
+  useMembers,
+  useRemoveMember,
+  useUpdateWorkspace,
+} from '../api/hooks'
+import { Badge, Button, ConfirmDialog, Dialog, ErrorNotice, Field, Skeleton } from '../components/ui'
 import { useWorkspace } from '../components/workspace'
 import { cn } from '../lib/cn'
-import { formatDateTime, formatRelative } from '../lib/format'
+import { formatDateTime, formatRelative, inviteLink } from '../lib/format'
 
 function AddMemberForm({ workspaceId }: { workspaceId: string }) {
   const add = useAddMember(workspaceId)
@@ -52,6 +62,259 @@ function AddMemberForm({ workspaceId }: { workspaceId: string }) {
         </Button>
       </div>
     </form>
+  )
+}
+
+const EXPIRY_CHOICES = [1, 7, 30]
+const USE_CHOICES = [1, 10, 100]
+
+/** Owner: links anyone signed in can use to join, without being added by email first. */
+function InviteLinks({ workspaceId }: { workspaceId: string }) {
+  const invites = useInvites(workspaceId, true)
+  const create = useCreateInvite(workspaceId)
+  const remove = useDeleteInvite(workspaceId)
+  const [days, setDays] = useState(7)
+  const [uses, setUses] = useState(10)
+  const [fresh, setFresh] = useState<InviteCreated | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const onCreate = () =>
+    create.mutate(
+      { expires_in_days: days, max_uses: uses },
+      {
+        onSuccess: (created) => {
+          setFresh(created)
+          setCopied(false)
+        },
+        onError: (error) => toast.error(error.message),
+      },
+    )
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+      toast.success('Invitation link copied')
+    } catch {
+      toast.error('Could not copy: select the link and copy it by hand')
+    }
+  }
+
+  const select = 'rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900'
+  return (
+    <section aria-labelledby="invite-links" className="rounded-lg border border-slate-200 bg-white p-4">
+      <div className="flex items-start gap-3">
+        <Link2 className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden />
+        <div className="min-w-0 flex-1 space-y-3">
+          <div>
+            <h2 id="invite-links" className="text-sm font-semibold text-slate-900">
+              Invite with a link
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              Anyone who signs in with the link joins as a member, even if they have never used Enterprise Copilot. Share it only
+              with people you trust, and delete it when you no longer need it.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3 text-sm">
+            <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
+              Expires after
+              <select className={select} value={days} onChange={(e) => setDays(Number(e.target.value))}>
+                {EXPIRY_CHOICES.map((d) => (
+                  <option key={d} value={d}>
+                    {d === 1 ? '1 day' : `${d} days`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col gap-1 text-xs font-medium text-slate-700">
+              Can be used
+              <select className={select} value={uses} onChange={(e) => setUses(Number(e.target.value))}>
+                {USE_CHOICES.map((u) => (
+                  <option key={u} value={u}>
+                    {u === 1 ? 'once' : `${u} times`}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button variant="primary" icon={<Link2 className="size-4" />} onClick={onCreate} loading={create.isPending}>
+              Create link
+            </Button>
+          </div>
+          {fresh && (
+            <div className="rounded-md border border-emerald-200 bg-emerald-50 p-3" data-testid="new-invite">
+              <p className="text-xs font-medium text-emerald-900">Copy this link now: it is shown only once.</p>
+              <div className="mt-2 flex items-center gap-2">
+                <input
+                  readOnly
+                  aria-label="Invitation link"
+                  value={inviteLink(fresh.token)}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono text-xs text-slate-900"
+                />
+                <Button
+                  size="sm"
+                  icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  onClick={() => void copy(inviteLink(fresh.token))}
+                >
+                  {copied ? 'Copied' : 'Copy'}
+                </Button>
+              </div>
+            </div>
+          )}
+          {invites.data && invites.data.length > 0 && (
+            <ul className="divide-y divide-slate-100 rounded-md border border-slate-200" aria-label="Working invitation links">
+              {invites.data.map((invite) => (
+                <li key={invite.id} data-testid="invite-row" className="flex items-center gap-3 px-3 py-2 text-xs text-slate-600">
+                  <span className="flex-1">
+                    Created {formatRelative(invite.created_at)} · used {invite.use_count} of {invite.max_uses} · expires{' '}
+                    <span title={formatDateTime(invite.expires_at)}>{formatRelative(invite.expires_at)}</span>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Delete this invitation link"
+                    icon={<Trash2 className="size-3.5" />}
+                    loading={remove.isPending && remove.variables === invite.id}
+                    onClick={() =>
+                      remove.mutate(invite.id, {
+                        onSuccess: () => {
+                          if (fresh?.id === invite.id) setFresh(null)
+                          toast.success('Link deleted: it no longer works')
+                        },
+                        onError: (error) => toast.error(error.message),
+                      })
+                    }
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/** Owner: delete the workspace for everyone, after typing its name. */
+function DeleteWorkspace({ workspace }: { workspace: Workspace }) {
+  const remove = useDeleteWorkspace(workspace.id)
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const [typed, setTyped] = useState('')
+  const matches = typed.trim() === workspace.name
+
+  const onDelete = (event: FormEvent) => {
+    event.preventDefault()
+    if (!matches) return
+    remove.mutate(undefined, {
+      onSuccess: () => {
+        toast.success(`Deleted ${workspace.name}`)
+        navigate('/', { replace: true })
+      },
+    })
+  }
+
+  return (
+    <section aria-labelledby="danger-zone" className="rounded-lg border border-red-200 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 id="danger-zone" className="text-sm font-semibold text-red-700">
+            Delete this workspace
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+            Removes it for every member, with all its documents, repositories, conversations and invitation links. This cannot be
+            undone.
+          </p>
+        </div>
+        <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={() => setOpen(true)}>
+          Delete workspace
+        </Button>
+      </div>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next) {
+            setTyped('')
+            remove.reset()
+          }
+        }}
+        title={`Delete ${workspace.name}?`}
+        description="Everything in it is deleted for every member. This cannot be undone."
+      >
+        <form onSubmit={onDelete} className="space-y-4">
+          <Field
+            label={`Type the workspace name (${workspace.name}) to confirm`}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            autoComplete="off"
+            error={remove.isError ? remove.error.message : null}
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" onClick={() => setOpen(false)} disabled={remove.isPending}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger" disabled={!matches} loading={remove.isPending}>
+              Delete forever
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    </section>
+  )
+}
+
+/** Owner: remove a member. A member: leave the workspace. */
+function MemberAction({ workspace, member, meId, isOwner }: { workspace: Workspace; member: Member; meId: string; isOwner: boolean }) {
+  const remove = useRemoveMember(workspace.id, meId)
+  const navigate = useNavigate()
+  const [confirming, setConfirming] = useState(false)
+  const self = member.user_id === meId
+  if (member.role === 'owner' || (!isOwner && !self)) return null
+  const who = member.name ?? member.email
+
+  const onConfirm = () =>
+    remove.mutate(member.user_id, {
+      onSuccess: () => {
+        setConfirming(false)
+        if (self) {
+          toast.success(`You left ${workspace.name}`)
+          navigate('/', { replace: true })
+        } else {
+          toast.success(`${who} was removed`)
+        }
+      },
+      onError: (error) => {
+        setConfirming(false)
+        toast.error(error.message)
+      },
+    })
+
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        aria-label={self ? 'Leave this workspace' : `Remove ${who}`}
+        icon={self ? <LogOut className="size-3.5" /> : <UserMinus className="size-3.5" />}
+        onClick={() => setConfirming(true)}
+      >
+        {self ? 'Leave' : null}
+      </Button>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={self ? `Leave ${workspace.name}?` : `Remove ${who}?`}
+        description={
+          self
+            ? 'You will lose access to its documents, and your conversations in it are deleted. The owner can invite you again.'
+            : 'They lose access at once, and their conversations in this workspace are deleted. Documents they added stay.'
+        }
+        confirmLabel={self ? 'Leave workspace' : 'Remove member'}
+        onConfirm={onConfirm}
+        pending={remove.isPending}
+      />
+    </>
   )
 }
 
@@ -121,7 +384,10 @@ export function MembersPage() {
       </header>
 
       {isOwner ? (
-        <AddMemberForm workspaceId={workspace.id} />
+        <>
+          <AddMemberForm workspaceId={workspace.id} />
+          <InviteLinks workspaceId={workspace.id} />
+        </>
       ) : (
         <p className="rounded-md border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600">
           Only the workspace owner{owner ? ` (${owner.name ?? owner.email})` : ''} can add members.
@@ -167,11 +433,14 @@ export function MembersPage() {
                 ) : (
                   <Badge>Member</Badge>
                 )}
+                <MemberAction workspace={workspace} member={member} meId={me.id} isOwner={isOwner} />
               </li>
             ))}
           </ul>
         </section>
       )}
+
+      {isOwner && <DeleteWorkspace workspace={workspace} />}
     </div>
   )
 }

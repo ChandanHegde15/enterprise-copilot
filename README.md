@@ -17,7 +17,9 @@ Ask questions of your company's documents and get answers you can check: every s
 5. Your conversations are kept in the **history** on the left (on a phone: the **History** button). Search them, reopen them, or delete them. Only you can see your conversations.
 6. Optional:
    - **Answer model** (the button above the chat, "No model" by default): let your own model write the answers. See [Use your own model](#use-your-own-model).
-   - **Members**: add colleagues by email (they must have signed in once). The owner also decides whether members may use their own cloud API keys.
+   - **Members**: add colleagues by email, or **create an invitation link** (choose how long it works and how many people may use it) and send it: whoever opens it signs in and joins. The owner can remove members, members can leave, and the owner decides whether members may use their own cloud API keys.
+   - **Keep a repository fresh**: switch on **Sync automatically** on a GitHub source and the server syncs it once a day by itself (only changed files are processed).
+   - **Delete a workspace** (owner, at the bottom of **Members**): type its name to confirm; everything in it is deleted for everyone and your workspace quota frees up.
    - **Theme**: the sun/moon button switches between light, dark and your system setting.
 
 No documents to hand? Download the fictional company's [employee handbook](backend/demo/employee-handbook.md) and [travel policy](backend/demo/travel-and-expenses.md) and upload them, then ask *"How many days of paid leave do I get?"* or *"What is the hotel limit in Paris?"*.
@@ -62,7 +64,8 @@ The public site has no GPU, so by default answers are the best matching sentence
 - **No AI provider sees your documents by default.** With "No model", nothing is sent anywhere. With a local model, passages go only to your own computer. A cloud model is used only if the workspace owner allows it and a member enters their own key, and the dialog says which provider will receive the passages.
 - **Keys stay in your browser.** API keys are stored in `sessionStorage` (or `localStorage` if you choose "remember"), sent only to the provider you picked (`credentials: "omit"`, no referrer), and never to this server. Signing out forgets a key that was not remembered.
 - **The server never calls an address you typed.** Your browser calls your model, so the server cannot be used to reach internal networks (no server-side request forgery), and the public deployment costs nothing to run.
-- **Delete means delete.** Deleting a document or a repository source removes its file, its passages and its vectors; deleting a conversation removes its questions, answers and feedback. Stored answers keep a quoted snapshot of their citations.
+- **Delete means delete.** Deleting a document or a repository source removes its file, its passages and its vectors; deleting a conversation removes its questions, answers and feedback; deleting a workspace removes all of that for the whole workspace, plus its members list and invitation links. A member who leaves or is removed loses access at once and their conversations there are deleted. Stored answers keep a quoted snapshot of their citations.
+- **Invitation links are secrets you control.** The link's token is random (256 bits), only its hash is stored, and it sits after `#` in the link, so browsers never send it to any server log. Links expire (1 to 30 days), stop after a set number of uses, and can be deleted at any time.
 - **Fair use.** Quotas and hourly limits keep one account from filling the free demo ([limits](#security)).
 
 ## What companies ask for, and how it is met
@@ -83,7 +86,9 @@ The public site has no GPU, so by default answers are the best matching sentence
 | **No data to third-party AI APIs** (R10) | By default no model at all (quoted passages) or Qwen3 you host. Visitors may bring a local model; a cloud key is used only where the workspace owner allows it | [`llm.py`](backend/app/answers/llm.py), [`client_model.py`](backend/app/answers/client_model.py) |
 | **Bring your own model, safely** | The browser calls the visitor's model with a prompt the server built; the server signs which passages it handed out (HMAC ticket, 10 min, single use, bound to user, workspace and conversation) and runs the reply through the same citation checker. Keys never reach the server; the server never calls a visitor-typed URL | [`browser_answers.py`](backend/app/api/browser_answers.py), [`test_browser_answers.py`](backend/tests/integration/test_browser_answers.py), [`own-model.spec.ts`](frontend/e2e/own-model.spec.ts) |
 | **Usable all day** | Conversation history grouped by day with search, light and dark themes, phone layout, streamed answers | [`ConversationList.tsx`](frontend/src/components/chat/ConversationList.tsx), [`theme.ts`](frontend/src/lib/theme.ts) |
-| **Deletion** (R11) | Deleting a document or source removes its rows, vectors and stored file | integration tests |
+| **Deletion** (R11) | Deleting a document, source or whole workspace removes its rows, vectors and stored files; a workspace purge that fails half-way is finished by the background upkeep | [`lifecycle.py`](backend/app/workspaces/lifecycle.py), [`test_workspace_admin.py`](backend/tests/integration/test_workspace_admin.py) |
+| **Team onboarding** | Invitation links (hashed token, expiry, use limit, revocable), owner removes members, members leave | [`invites.py`](backend/app/api/invites.py) |
+| **Fresh data without clicking** | Per-source automatic sync: the server re-syncs due sources every `AUTO_SYNC_INTERVAL_HOURS` (24), claimed atomically so two server processes never sync the same source twice | [`maintenance.py`](backend/app/maintenance.py) |
 | **Fair use on a public site** | Per-owner quotas (workspaces, file storage, passages), hourly per-user limits (429 with "try again in N min"), and a site-wide stop for new content before the free tiers fill up | [`limits.py`](backend/app/limits.py), [`test_limits.py`](backend/tests/integration/test_limits.py) |
 
 ## Architecture
@@ -237,7 +242,11 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `POST /api/v1/workspaces`, `GET /api/v1/workspaces` | Create a workspace (you become owner); list yours |
 | `GET /api/v1/workspaces/{id}` | One workspace (404 if you are not a member), with `allow_cloud_models` |
 | `PATCH /api/v1/workspaces/{id}` | Owner only: `{"name": "..."}` and/or `{"allow_cloud_models": true}` (may members use their own cloud API keys) |
+| `DELETE /api/v1/workspaces/{id}` | Owner only: delete the workspace and everything in it (409 while a source is syncing) |
 | `GET`, `POST /api/v1/workspaces/{id}/members` | List members; add one by email (owner only; the person must have signed in once) |
+| `DELETE /api/v1/workspaces/{id}/members/{user}` | Owner removes a member, or a member leaves (their own id); their conversations in the workspace are deleted |
+| `GET`, `POST /api/v1/workspaces/{id}/invites`, `DELETE …/invites/{invite}` | Owner only: list working links, create one (`{"expires_in_days": 7, "max_uses": 10}`; the token is returned once), delete one |
+| `POST /api/v1/invites/preview`, `POST /api/v1/invites/accept` | Signed in: `{"token": "..."}` → which workspace the link is for; join it as a member (404 for an expired, used-up, deleted or unknown link) |
 | `POST /api/v1/workspaces/{id}/documents` | Upload a file (multipart field `file`: `.pdf`, `.docx`, `.pptx`, `.xlsx`, `.md`, `.txt`; `MAX_UPLOAD_MB`, 20 by default, 4 on the public site). 409 if the same content is already in the workspace |
 | `GET /api/v1/workspaces/{id}/documents` | List documents, newest first (`?source_id=` for one source's files) |
 | `GET /api/v1/workspaces/{id}/documents/{doc}` | One document with its status, page count and chunk count |
@@ -253,7 +262,7 @@ The search models (~150 MB) download on first use into `.cache/models` at the re
 | `POST /api/v1/workspaces/{id}/messages/{msg}/feedback` | `{"rating": 1}` or `-1`, optional `comment`; sending again replaces your vote |
 | `POST /api/v1/workspaces/{id}/sources` | Add a public GitHub repository: `{"repository": "encode/httpx", "ref": "master", "include_globs": ["docs/**/*.md"]}`. The first sync runs in the background. 409 if it is already a source |
 | `GET .../sources`, `GET .../sources/{src}` | Sources with status, last commit, file count and what the last sync added, changed, removed and skipped |
-| `PATCH .../sources/{src}`, `POST .../sources/{src}/sync`, `DELETE .../sources/{src}` | Change `ref`/globs; sync again (409 while running); delete the source and its documents |
+| `PATCH .../sources/{src}`, `POST .../sources/{src}/sync`, `DELETE .../sources/{src}` | Change `ref`/globs or `{"auto_sync": true}`; sync again (409 while running); delete the source and its documents |
 | `POST /api/v1/workspaces/{id}/search` | `{"query": "...", "mode": "hybrid", "top_k": 10}`; modes `dense`, `bm25`, `hybrid`, `hybrid_rerank` |
 | `GET /api/v1/usage` | Your fair-use quotas and hourly counts, and whether the site is full ([limits](#security)) |
 
@@ -271,6 +280,7 @@ Interactive docs: http://127.0.0.1:8000/docs (local only). Errors are RFC 9457 `
 - A sync costs two GitHub API calls: the commit the ref points to, and its file tree with each file's git blob SHA. File contents come from `raw.githubusercontent.com` pinned to the commit; each download is checked against its blob SHA.
 - Comparing blob SHAs gives the exact change set: **added** files are indexed, **changed** files keep their document ID and get new chunks, **removed** files leave storage, Qdrant and PostgreSQL, **unchanged** files are not downloaded. Each file is committed on its own, so an interrupted sync resumes where it stopped.
 - Live check: syncing the httpx docs from `1805ee0` to `e347fb5` changed exactly the 10 files GitHub's compare view lists; a resync of the same commit did nothing.
+- **Automatic sync:** with `auto_sync` on, the background upkeep (every `MAINTENANCE_INTERVAL_S`, 300 s) syncs a source again once `AUTO_SYNC_INTERVAL_HOURS` (24) have passed since its last sync. The public site's free server sleeps when nobody uses it, so a due sync runs at the next wake-up (the first upkeep pass runs 30 s after start).
 - Limits: public repositories only, `GITHUB_MAX_FILES` (500; 200 on the public site) files and `GITHUB_MAX_FILE_KB` (512) per file; binary, non-UTF-8 and empty files are skipped with a reason.
 
 ## Grounded answers

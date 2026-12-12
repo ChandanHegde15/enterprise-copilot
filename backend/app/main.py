@@ -18,6 +18,7 @@ from app.api import (
     conversations,
     documents,
     health,
+    invites,
     search,
     sources,
     usage,
@@ -31,6 +32,7 @@ from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging
 from app.core.middleware import request_context_middleware
 from app.db.session import create_engine, create_session_factory
+from app.maintenance import Maintenance
 from app.search.embeddings import Embedder, FastEmbedder
 from app.search.indexing import Indexer
 from app.search.vector_store import VectorStore
@@ -76,12 +78,21 @@ def create_app(
         resume: asyncio.Task[int] | None = None
         if settings.resume_indexing_on_startup:
             resume = asyncio.create_task(app.state.indexer.resume_unfinished())
+        # Module 12: purge deleted workspaces and run automatic syncs in the background.
+        app.state.maintenance = Maintenance(
+            app.state.session_factory, app.state.storage, vector_store, app.state.syncer, settings
+        )
+        upkeep: asyncio.Task[None] | None = None
+        if settings.maintenance_interval_s > 0:
+            upkeep = asyncio.create_task(app.state.maintenance.run_forever())
         logger.info("startup", extra={"env": settings.env.value, "version": settings.app_version})
         try:
             yield
         finally:
             if resume is not None and not resume.done():
                 resume.cancel()
+            if upkeep is not None:
+                upkeep.cancel()
             await app.state.storage.close()
             await vector_store.close()
             await github.close()
@@ -124,6 +135,8 @@ def create_app(
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(workspaces.router)
+    app.include_router(invites.router)
+    app.include_router(invites.join_router)
     app.include_router(documents.router)
     app.include_router(sources.router)
     app.include_router(search.router)

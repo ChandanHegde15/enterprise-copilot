@@ -44,8 +44,13 @@ WS = "/api/v1/workspaces/{workspace_id}"
 ROUTES: dict[tuple[str, str], dict[str, Any]] = {
     ("GET", WS): {},
     ("PATCH", WS): {"json": {"name": "Taken over", "allow_cloud_models": True}},
+    ("DELETE", WS): {},
     ("GET", f"{WS}/members"): {},
     ("POST", f"{WS}/members"): {"json": {"email": "__B_EMAIL__"}},
+    ("DELETE", f"{WS}/members/{{user_id}}"): {},
+    ("GET", f"{WS}/invites"): {},
+    ("POST", f"{WS}/invites"): {"json": {}},
+    ("DELETE", f"{WS}/invites/{{invite_id}}"): {},
     ("GET", f"{WS}/documents"): {},
     ("POST", f"{WS}/documents"): {"files": {"file": ("probe.md", SECRET_TEXT, "text/markdown")}},
     ("GET", f"{WS}/documents/{{document_id}}"): {},
@@ -141,6 +146,8 @@ def _a_state(api: TestClient) -> dict[str, Any]:
         headers=a,
     )
     assert asked.status_code == 201, asked.text
+    invite = api.post(f"/api/v1/workspaces/{ws}/invites", json={}, headers=a)
+    assert invite.status_code == 201, invite.text
     return {
         "headers": a,
         "ids": {
@@ -150,6 +157,8 @@ def _a_state(api: TestClient) -> dict[str, Any]:
             "source_id": source.json()["id"],
             "conversation_id": conv,
             "message_id": asked.json()["answer"]["id"],
+            "user_id": api.get("/api/v1/auth/me", headers=a).json()["id"],
+            "invite_id": invite.json()["id"],
         },
     }
 
@@ -165,6 +174,7 @@ def _snapshot(api: TestClient, headers: dict[str, str], ids: dict[str, str]) -> 
     return {
         "workspace": get(""),
         "members": get("/members"),
+        "invites": get("/invites"),
         "documents": get("/documents"),
         "sources": get("/sources"),
         "conversation": get(f"/conversations/{ids['conversation_id']}"),

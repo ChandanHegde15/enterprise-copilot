@@ -134,7 +134,7 @@ async def check_workspace_quota(db: AsyncSession, settings: Settings, user_id: u
     if usage.workspaces >= limit:
         raise ConflictError(
             f"You can own up to {count_of(limit, 'workspace')} in this demo. "
-            "Use one of your existing workspaces instead.",
+            "Delete one you no longer need (Members page), or use an existing one.",
             extra={"limit": "workspaces", "used": usage.workspaces, "max": limit},
         )
 

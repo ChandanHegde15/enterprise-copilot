@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from app import limits
 from app.auth.deps import AppSettings, CurrentUser, DbSession
 from app.core.errors import ConflictError, NotFoundError
 from app.core.types import Email
-from app.models import User, Workspace, WorkspaceMember, WorkspaceRole
+from app.models import (
+    Conversation,
+    Source,
+    SourceStatus,
+    User,
+    Workspace,
+    WorkspaceMember,
+    WorkspaceRole,
+)
+from app.search import VectorStoreDep
+from app.storage import StorageDep
 from app.workspaces.access import MemberAccess
+from app.workspaces.lifecycle import purge_workspace
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/workspaces", tags=["workspaces"])
 
@@ -121,6 +135,44 @@ async def update_workspace(
     return _workspace_out(workspace, access.role)
 
 
+@router.delete(
+    "/{workspace_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        403: {"description": "Only the owner can delete the workspace"},
+        409: {"description": "A source of the workspace is syncing"},
+    },
+)
+async def delete_workspace(
+    access: MemberAccess, db: DbSession, storage: StorageDep, store: VectorStoreDep
+) -> Response:
+    """Delete the workspace for everyone, with all its documents, sources, conversations and
+    invitation links (owner only). It disappears at once; its data is purged right after."""
+    access.require_owner()
+    workspace = access.workspace
+    # A running sync would keep writing documents into the workspace being purged.
+    syncing = await db.scalar(
+        select(Source.id).where(
+            Source.workspace_id == workspace.id,
+            Source.status == SourceStatus.SYNCING,
+            Source.sync_started_at > func.now() - text("interval '30 minutes'"),
+        )
+    )
+    if syncing is not None:
+        raise ConflictError("A source is syncing. Try again when the sync has finished.")
+    workspace_id = workspace.id
+    workspace.deleted_at = datetime.now(UTC)
+    await db.commit()
+    logger.info("workspace deleted", extra={"workspace_id": str(workspace_id)})
+    try:
+        await purge_workspace(db, storage, store, workspace_id)
+    except Exception:
+        # Already hidden and out of the quota; the background upkeep finishes the purge.
+        await db.rollback()
+        logger.exception("workspace purge deferred", extra={"workspace_id": str(workspace_id)})
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 def _workspace_out(workspace: Workspace, role: WorkspaceRole) -> WorkspaceOut:
     return WorkspaceOut(
         id=workspace.id,
@@ -161,6 +213,43 @@ async def add_member(body: MemberAdd, access: MemberAccess, db: DbSession) -> Me
         raise ConflictError("This user is already a member of the workspace.") from exc
     await db.refresh(member)
     return _member_out(new_user, member)
+
+
+@router.delete(
+    "/{workspace_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        403: {"description": "Only the owner can remove other members"},
+        409: {"description": "The owner cannot leave their own workspace"},
+    },
+)
+async def remove_member(user_id: uuid.UUID, access: MemberAccess, db: DbSession) -> Response:
+    """The owner removes a member, or a member leaves (removes themselves).
+
+    Their conversations in this workspace are deleted with the membership (they were private
+    to them). Documents and sources they added stay: they belong to the workspace."""
+    if user_id != access.user.id:
+        access.require_owner()
+    elif access.is_owner:
+        raise ConflictError("The owner cannot leave the workspace. Delete it instead.")
+    member = await db.scalar(
+        select(WorkspaceMember).where(
+            WorkspaceMember.workspace_id == access.workspace.id,
+            WorkspaceMember.user_id == user_id,
+        )
+    )
+    if member is None:
+        raise NotFoundError("Member not found.")
+    if member.role == WorkspaceRole.OWNER:
+        raise ConflictError("The owner cannot be removed.")
+    await db.execute(
+        delete(Conversation).where(
+            Conversation.workspace_id == access.workspace.id, Conversation.user_id == user_id
+        )
+    )
+    await db.delete(member)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _member_out(user: User, member: WorkspaceMember) -> MemberOut:
