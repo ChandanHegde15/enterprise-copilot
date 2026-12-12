@@ -30,7 +30,7 @@ The public site has no GPU, so by default answers are the best matching sentence
 |---|---|---|---|
 | **No model** (default) | Nowhere | Nothing: the server quotes passages | Free |
 | **My local model** | Your computer (Ollama) | Nothing: the browser sends the passages to your own machine | Free |
-| **My API key** | A provider: OpenAI, Groq, Google Gemini, OpenRouter, Mistral, Together, DeepSeek | The passages found for each question go from your browser to that provider | Your provider's price (several have free tiers) |
+| **My API key** | A provider: OpenAI, Anthropic (Claude), Groq, Google Gemini, OpenRouter, Mistral, Together, DeepSeek | The passages found for each question go from your browser to that provider | Your provider's price (several have free tiers) |
 
 **Local model (recommended, free, private):**
 

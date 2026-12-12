@@ -21,10 +21,12 @@ export function endpointFor(settings: ModelSettings): ModelEndpoint {
   if (settings.kind === 'local') {
     return { baseUrl: localApiBase(settings.localUrl), model: settings.localModel.trim(), ollama: true }
   }
+  const provider = providerById(settings.provider)
   return {
-    baseUrl: providerById(settings.provider).baseUrl,
+    baseUrl: provider.baseUrl,
     model: settings.cloudModel.trim(),
     apiKey: settings.apiKey.trim(),
+    anthropic: provider.anthropic === true,
   }
 }
 

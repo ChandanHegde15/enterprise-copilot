@@ -23,7 +23,8 @@ export default defineConfig({
           groups: [
             { name: 'react', test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/ },
             { name: 'radix', test: /node_modules[\\/](@radix-ui|radix-ui)[\\/]/ },
-            { name: 'vendor', test: /node_modules[\\/]/ },
+            // Not Anthropic's SDK: it is imported dynamically, only when a visitor chooses Anthropic.
+            { name: 'vendor', test: /node_modules[\\/](?!@anthropic-ai[\\/])/ },
           ],
         },
       },

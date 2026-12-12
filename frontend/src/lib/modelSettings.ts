@@ -19,11 +19,14 @@ export interface CloudProvider {
   baseUrl: string
   defaultModel: string
   keyUrl: string
+  /** Uses Anthropic's own Messages API (official SDK) rather than an OpenAI-compatible one. */
+  anthropic?: boolean
 }
 
-/** OpenAI-compatible providers that accept calls from a web page (CORS checked 2026-12-12). */
+/** Providers that accept calls from a web page (CORS checked 2026-12-12). All but Anthropic are OpenAI-compatible. */
 export const CLOUD_PROVIDERS: CloudProvider[] = [
   { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini', keyUrl: 'https://platform.openai.com/api-keys' },
+  { id: 'anthropic', label: 'Anthropic (Claude)', baseUrl: 'https://api.anthropic.com', defaultModel: 'claude-opus-5-5', keyUrl: 'https://platform.claude.com/settings/keys', anthropic: true },
   { id: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', defaultModel: 'llama-3.3-70b-versatile', keyUrl: 'https://console.groq.com/keys' },
   { id: 'google', label: 'Google AI Studio (Gemini)', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', defaultModel: 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/apikey' },
   { id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'openai/gpt-4o-mini', keyUrl: 'https://openrouter.ai/keys' },

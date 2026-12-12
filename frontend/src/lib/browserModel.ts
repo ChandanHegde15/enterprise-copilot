@@ -9,6 +9,7 @@
  */
 import type { Citation } from '../api/client'
 import { findQuote } from './quote'
+import { listAnthropicModels, streamAnthropic } from './anthropicModel'
 
 export type BrowserModelErrorCode = 'timeout' | 'unreachable' | 'http_error' | 'bad_response' | 'empty_reply' | 'truncated'
 
@@ -35,6 +36,8 @@ export interface ModelEndpoint {
   apiKey?: string
   /** Ollama: turn Qwen3's thinking off (much faster, same answers). */
   ollama?: boolean
+  /** Anthropic's Messages API instead of an OpenAI-compatible endpoint. */
+  anthropic?: boolean
 }
 
 export const MODEL_TIMEOUT_MS = 180_000
@@ -64,6 +67,7 @@ export async function streamChat(
   onText: (piece: string) => void,
   signal?: AbortSignal,
 ): Promise<string> {
+  if (endpoint.anthropic) return streamAnthropic(endpoint, messages, onText, signal)
   const timeout = new AbortController()
   const timer = window.setTimeout(() => timeout.abort(), MODEL_TIMEOUT_MS)
   const abort = () => timeout.abort()
@@ -154,6 +158,7 @@ async function readStream(body: NonNullable<Response["body"]>, onText: (piece: s
 
 /** Check that the endpoint answers and list its models (`GET …/models`). */
 export async function listModels(endpoint: Omit<ModelEndpoint, 'model'>, signal?: AbortSignal): Promise<string[]> {
+  if (endpoint.anthropic) return listAnthropicModels(endpoint)
   let response: Response
   try {
     response = await fetch(`${endpoint.baseUrl.replace(/\/+$/, '')}/models`, {
