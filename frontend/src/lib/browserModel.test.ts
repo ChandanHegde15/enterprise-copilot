@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { chatStream } from '../test/handlers'
 import { server } from '../test/server'
-import { BrowserModelError, ClaimScanner, listModels, PreviewChecker, streamChat, type EvidencePassage } from './browserModel'
+import { BrowserModelError, ClaimScanner, listModels, PreviewChecker, streamChat, warmUpOllama, type EvidencePassage } from './browserModel'
 import { getModelSettings, localApiBase, reloadModelSettings, saveModelSettings, DEFAULT_SETTINGS } from './modelSettings'
 
 const OLLAMA = 'http://127.0.0.1:11434/v1'
@@ -134,5 +134,24 @@ describe('model settings', () => {
   it('adds /v1 to an Ollama address', () => {
     expect(localApiBase('http://127.0.0.1:11434')).toBe(OLLAMA)
     expect(localApiBase('http://127.0.0.1:11434/v1/')).toBe(OLLAMA)
+  })
+})
+
+describe('warmUpOllama', () => {
+  it("asks Ollama's native API to load the model and keep it for an hour", async () => {
+    let sent: unknown = null
+    server.use(
+      http.post('http://127.0.0.1:11434/api/generate', async ({ request }) => {
+        sent = await request.json()
+        return HttpResponse.json({ done: true })
+      }),
+    )
+    warmUpOllama('http://127.0.0.1:11434/v1/', 'qwen3:4b')
+    await expect.poll(() => sent).toEqual({ model: 'qwen3:4b', keep_alive: '1h' })
+  })
+
+  it('ignores a server that is not running', async () => {
+    server.use(http.post('http://127.0.0.1:11434/api/generate', () => HttpResponse.error()))
+    expect(() => warmUpOllama('http://127.0.0.1:11434', 'qwen3:4b')).not.toThrow()
   })
 })

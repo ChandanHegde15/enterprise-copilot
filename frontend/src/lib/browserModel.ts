@@ -179,6 +179,26 @@ export async function listModels(endpoint: Omit<ModelEndpoint, 'model'>, signal?
   }
 }
 
+/**
+ * Ask Ollama to load the model into memory now, and keep it there for an hour, so the first
+ * real question does not wait for the load (tens of seconds on a small GPU). Uses Ollama's
+ * native `/api/generate` with no prompt, which only loads the model. Best effort: errors are
+ * ignored (the question itself reports any problem).
+ */
+export function warmUpOllama(serverUrl: string, model: string): void {
+  const base = serverUrl.trim().replace(/\/+$/, '').replace(/\/v1$/, '')
+  if (!base || !model.trim()) return
+  void fetch(`${base}/api/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: model.trim(), keep_alive: OLLAMA_KEEP_ALIVE }),
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+  }).catch(() => undefined)
+}
+
+export const OLLAMA_KEEP_ALIVE = '1h'
+
 // ------------------------------------------------------------------- streamed claims
 
 /**

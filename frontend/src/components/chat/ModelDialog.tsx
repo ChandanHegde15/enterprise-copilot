@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { toast } from 'sonner'
 
 import type { Workspace } from '../../api/client'
-import { listModels } from '../../lib/browserModel'
+import { listModels, warmUpOllama } from '../../lib/browserModel'
 import { endpointFor } from '../../lib/askWithBrowserModel'
 import { cn } from '../../lib/cn'
 import {
@@ -127,9 +127,9 @@ function LocalSetup({ draft, update }: { draft: ModelSettings; update: (patch: P
           {!isLocalSite && (
             <li>
               Allow this site to call it (Ollama only accepts pages on your own computer by default). Quit Ollama, then start it with:
-              <CopyLine text={`OLLAMA_ORIGINS=${origin} ollama serve`} />
+              <CopyLine text={`OLLAMA_ORIGINS=${origin} OLLAMA_KEEP_ALIVE=1h ollama serve`} />
               <span className="mt-1 block text-slate-500">
-                Windows (PowerShell): <code>$env:OLLAMA_ORIGINS="{origin}"; ollama serve</code>
+                Windows (PowerShell): <code>$env:OLLAMA_ORIGINS="{origin}"; $env:OLLAMA_KEEP_ALIVE="1h"; ollama serve</code>
               </span>
             </li>
           )}
@@ -262,6 +262,8 @@ export function ModelDialog({
 
   const save = () => {
     saveModelSettings(draft)
+    // Load the local model now, so the first question does not wait for it.
+    if (draft.kind === 'local') warmUpOllama(draft.localUrl, draft.localModel)
     toast.success(`Answers: ${modelSummary(draft)}`)
     onOpenChange(false)
   }
